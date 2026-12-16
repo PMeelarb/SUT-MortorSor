@@ -1,0 +1,115 @@
+#grade-calculator {
+    padding: clamp(12px, 3vw, 30px);
+    background: var(--sut-paper);
+}
+
+#grade-calculator .grade-heading,
+#grade-calculator .grade-actions,
+#grade-calculator .grade-term-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#grade-calculator .grade-heading { justify-content: space-between; }
+#grade-calculator .grade-heading h2, .grade-panel h3 { margin: 0; }
+
+.grade-panel {
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+    padding: clamp(12px, 2.5vw, 22px);
+    border: 1px solid var(--sut-line);
+    border-radius: var(--sut-radius);
+    background: var(--sut-surface);
+}
+
+.grade-term, .grade-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.grade-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grade-metrics > div {
+    padding: 10px 12px;
+    border: 1px solid var(--sut-line);
+    border-radius: 12px;
+    background: var(--sut-paper);
+    font-size: .84rem;
+}
+
+.grade-metrics > div:nth-child(n+3) { background: var(--sut-peach); }
+.grade-metrics strong { display: block; color: var(--sut-ember); font-size: clamp(1rem, 2vw, 1.65rem); }
+
+.grade-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+#grade-calculator label { display: grid; gap: 4px; font-size: .875rem; }
+#grade-calculator :is(input, select, button) {
+    min-height: 42px;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--sut-line);
+    border-radius: 9px;
+    font: inherit;
+    color: var(--sut-ink);
+    background: var(--sut-surface);
+}
+
+#grade-calculator :is(input, select) { width: 100%; }
+#grade-calculator button { cursor: pointer; font-size: .875rem; }
+#grade-calculator button:hover:not(:disabled) { border-color: var(--sut-action); }
+#grade-calculator button:disabled { cursor: default; opacity: .58; }
+#grade-calculator button.grade-primary { background: var(--sut-action); color: white; }
+#grade-calculator button[aria-pressed="true"] { color: var(--sut-ember); background: var(--sut-peach); }
+
+.grade-note, .grade-message, .grade-warnings { color: var(--sut-muted); font-size: .82rem; margin: 0; }
+.grade-message:empty, .grade-term-links:empty, .grade-warnings:empty { display: none !important; }
+.grade-message[data-error="true"], .grade-warnings { color: var(--sut-ember); }
+.grade-warnings:not(:empty) { padding-inline-start: 1.3rem; }
+#grade-storage-status:not(:empty) { margin-top: 8px; }
+
+.grade-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 19rem;
+    overflow: auto;
+}
+.grade-results li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-top: 1px solid var(--sut-line);
+}
+.grade-results button { flex-shrink: 0; }
+.grade-results span, .grade-table td { overflow-wrap: anywhere; }
+.grade-table-wrap { overflow-x: auto; }
+.grade-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.grade-table :is(th, td) { padding: 8px 6px; border-top: 1px solid var(--sut-line); text-align: start; }
+.grade-table :is(th, td):nth-child(2) { min-width: 94px; }
+.grade-table th { color: var(--sut-muted); }
+.grade-table small { display: block; color: var(--sut-muted); }
+.grade-table .grade-mobile-label { display: none; }
+
+@media (max-width: 760px) {
+    .grade-term { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grade-term > :last-child { grid-column: 1 / -1; }
+    #grade-calculator :is(input, select) { font-size: 16px; }
+}
+
+@media (max-width: 580px) {
+    .grade-table, .grade-table tbody { display: block; }
+    .grade-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .grade-table tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 8px 0;
+        border-top: 1px solid var(--sut-line);
+    }
+    .grade-table td { border: 0; min-width: 0; }
+    .grade-table td:first-child { grid-column: 1 / -1; }
+    .grade-table .grade-mobile-label { display: block; margin-bottom: 4px; }
+}

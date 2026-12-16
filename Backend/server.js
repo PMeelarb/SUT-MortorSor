@@ -12,13 +12,21 @@ const { createAIAdvisor } = require('./src/services/aiAdvisor');
 const { createAIChatController } = require('./src/controllers/aiChatController');
 const { AdvisorError } = require('./src/services/academicData');
 const { createAdvisorProfileReader } = require('./src/services/advisorProfile');
+const { createGradeStorage, createGradeHandlers } = require('./src/services/gradeStorage');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors()); 
+app.use('/api/grades', express.json({ limit: '1mb' }));
 app.use(express.json()); 
 app.use((error, req, res, next) => {
+    if (req.path.toLowerCase().replace(/\/$/, '') === '/api/grades') {
+        const status = [400, 413, 415].includes(error.status) ? error.status : 400;
+        return res.set('Cache-Control', 'no-store').status(status).json({
+            status: 'error', code: 'INVALID_GRADES', error: 'ไม่สามารถอ่านคำขอบันทึกเกรดได้ กรุณาตรวจรูปแบบและขนาดข้อมูล'
+        });
+    }
     if (!['/api/aichat', '/api/ai/courses/validate'].includes(req.path)) return next(error);
     const status = [400, 413, 415].includes(error.status) ? error.status : 400;
     return res.status(status).json({
@@ -56,6 +64,10 @@ const aiChatController = createAIChatController(aiAdvisor, createAdvisorProfileR
     publicKey: process.env.SUPABASE_PUBLISHABLE_KEY,
     onConfigError: code => console.warn('[advisor-profile]', code)
 }));
+const gradeHandlers = createGradeHandlers(createGradeStorage({
+    url: process.env.SUPABASE_URL,
+    publicKey: process.env.SUPABASE_PUBLISHABLE_KEY
+}));
 
 function startup() {
     console.log(`\n=========================================`);
@@ -84,6 +96,8 @@ function startup() {
 app.post('/api/aichat', aiChatController.chat);
 app.get('/api/ai/profile', aiChatController.welcome);
 app.post('/api/ai/courses/validate', aiChatController.validateCourses);
+app.get('/api/grades', gradeHandlers.read);
+app.put('/api/grades', gradeHandlers.write);
 
 app.use('/api', apiRoutes);
 

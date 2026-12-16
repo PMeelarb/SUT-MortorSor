@@ -52,6 +52,7 @@
     </style>
     <link rel="stylesheet" href="interface.css">
     <link rel="stylesheet" href="notifications.css">
+    <link rel="stylesheet" href="grade-calculator.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body class="app-shell" inert>
@@ -87,6 +88,9 @@
         </button>
         <button type="button" class="menu-item" onclick="switchPage('course-plan', this)">
             <i class="fa-solid fa-list-check"></i> วางแผนการเรียน
+        </button>
+        <button type="button" id="grade-menu" class="menu-item" onclick="switchPage('grade-calculator', this)">
+            <i class="fa-solid fa-calculator" aria-hidden="true"></i> คำนวณเกรด
         </button>
         <button type="button" class="menu-item" onclick="switchPage('community-chat', this)">
             <i class="fa-solid fa-users"></i> ชุมชนและแชต
@@ -333,6 +337,75 @@
           </div>
 
           <!-- หน้า Community Chat -->
+          <section id="grade-calculator" class="page-view" style="display: none;" aria-labelledby="grade-title">
+              <div class="grade-heading">
+                  <h2 id="grade-title" class="page-title">คำนวณเกรด</h2>
+                  <div class="grade-actions">
+                      <button id="grade-load" type="button">โหลดข้อมูลเดิม</button>
+                      <button id="grade-save" type="button" class="grade-primary">บันทึกเกรด</button>
+                  </div>
+              </div>
+              <p id="grade-storage-status" class="grade-message" role="status"></p>
+
+              <section class="grade-panel" aria-label="เลือกภาคเรียน">
+                  <div class="grade-term">
+                      <label for="grade-academic-year">ปีการศึกษา (พ.ศ.)
+                          <input id="grade-academic-year" type="number" min="2400" max="3000" step="1" placeholder="เช่น 2569">
+                      </label>
+                      <label for="grade-semester">ภาคเรียน
+                          <select id="grade-semester">
+                              <option value="1">เทอม 1</option>
+                              <option value="2">เทอม 2</option>
+                              <option value="3">เทอม 3</option>
+                          </select>
+                      </label>
+                      <label for="grade-admission-year">ปีที่เข้าศึกษา (พ.ศ.)
+                          <input id="grade-admission-year" type="number" min="2400" max="3000" step="1" placeholder="เช่น 2566 สำหรับ B66" aria-describedby="grade-policy">
+                      </label>
+                  </div>
+                  <p id="grade-policy" class="grade-note"></p>
+                  <div id="grade-saved-terms" class="grade-term-links" aria-label="ภาคเรียนที่มีรายวิชา"></div>
+              </section>
+
+              <section class="grade-panel" aria-labelledby="grade-summary-title">
+                  <h3 id="grade-summary-title">ผลการคำนวณ</h3>
+                  <div class="grade-metrics" aria-live="polite">
+                      <div><span>GPA ภาคเรียน · เกรดจริง</span><strong id="grade-semester-actual">ยังไม่มีข้อมูล</strong></div>
+                      <div><span>GPAX สะสม · เกรดจริง</span><strong id="grade-cumulative-actual">ยังไม่มีข้อมูล</strong></div>
+                      <div><span>GPA ภาคเรียน · คาดการณ์</span><strong id="grade-semester-predicted">ยังไม่มีข้อมูล</strong></div>
+                      <div><span>GPAX สะสม · คาดการณ์</span><strong id="grade-cumulative-predicted">ยังไม่มีข้อมูล</strong></div>
+                  </div>
+                  <p id="grade-scope" class="grade-note"></p>
+                  <p class="grade-note">ผลประมาณการใช้ข้อมูลที่คุณกรอกและตัดทศนิยมหลังตำแหน่งที่สอง โหมดคาดการณ์ใช้แทนเกรดที่ยังว่างหรือรอผล</p>
+                  <ul id="grade-warnings" class="grade-warnings"></ul>
+              </section>
+
+              <section class="grade-panel" aria-labelledby="grade-courses-title">
+                  <h3 id="grade-courses-title">รายวิชาในภาคเรียน</h3>
+                  <form id="grade-search" class="grade-search">
+                      <label for="grade-query">ค้นหารายวิชาจากแค็ตตาล็อก
+                          <input id="grade-query" type="search" maxlength="120" placeholder="รหัสวิชาหรือชื่อวิชา" required>
+                      </label>
+                      <button class="grade-primary" type="submit">ค้นหา</button>
+                  </form>
+                  <div id="grade-course-status" class="grade-message" role="status"></div>
+                  <ul id="grade-results" class="grade-results" aria-label="ผลค้นหารายวิชา" hidden></ul>
+                  <p id="grade-empty" class="grade-note">ยังไม่มีรายวิชาในภาคเรียนนี้</p>
+                  <div id="grade-table-wrap" class="grade-table-wrap" hidden>
+                      <table class="grade-table" role="table" aria-labelledby="grade-courses-title">
+                          <thead role="rowgroup"><tr role="row">
+                              <th scope="col" role="columnheader">รายวิชา</th>
+                              <th scope="col" role="columnheader">หน่วยกิต</th>
+                              <th scope="col" role="columnheader">เกรดจริง</th>
+                              <th scope="col" role="columnheader">เกรดคาดการณ์</th>
+                              <th scope="col" role="columnheader">จัดการ</th>
+                          </tr></thead>
+                          <tbody id="grade-entries" role="rowgroup"></tbody>
+                      </table>
+                  </div>
+              </section>
+          </section>
+
           <div id="community-chat" class="page-view" style="display: none; height: 100%; background: #e9e9e9; padding: 0;">
               <div class="community-layout">
                   <div class="chat-sidebar-left">
@@ -654,6 +727,8 @@
     <script src="js/plan-term.js"></script>
     <script src="js/initialization.js"></script>
     <script src="js/navigation.js"></script>
+    <script src="js/grades.js"></script>
+    <script src="js/grade-calculator.js"></script>
     <script src="js/course-search.js"></script>
     <script src="js/timetable.js"></script>
     <script src="js/auto-recommend.js"></script>
