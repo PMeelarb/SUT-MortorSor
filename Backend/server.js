@@ -6,7 +6,8 @@ const OpenAI = require('openai'); // ไลบรารี OpenAI สำหร�
 const database = require('./src/config/oracle'); 
 const apiRoutes = require('./src/routes/api');
 
-const { createAcademicRepository } = require('./src/repositories/academicRepository');
+// ACADEMIC_SOURCE=oracle (default) or supabase. An invalid value stops startup here.
+const { createRepository, academicSourceName } = require('./src/config/academicSource');
 const { createAIAdvisor } = require('./src/services/aiAdvisor');
 const { createAIChatController } = require('./src/controllers/aiChatController');
 const { AdvisorError } = require('./src/services/academicData');
@@ -27,7 +28,7 @@ app.use((error, req, res, next) => {
 
 let openai;
 const aiAdvisor = createAIAdvisor({
-    repository: createAcademicRepository(database),
+    repository: createRepository(database),
     complete: async messages => {
         try {
             openai ||= new OpenAI({
@@ -67,6 +68,10 @@ function startup() {
     server.on('error', (error) => {
         console.error(`\n❌ เซิร์ฟเวอร์พัง! สาเหตุ: ${error.message}\n`);
     });
+    if (academicSourceName() === 'supabase') {
+        console.log('📚 อ่านข้อมูลการเรียนจาก Supabase academic mirror (ไม่เชื่อมต่อ Oracle)');
+        return;
+    }
     database.initialize().catch(() => console.error('[oracle] INITIALIZATION_FAILED'));
 }
 

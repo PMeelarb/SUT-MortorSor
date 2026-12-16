@@ -44,9 +44,11 @@ function browser() {
     };
     sandbox.window = sandbox;
     vm.createContext(sandbox);
-    for (const file of ['ai-chat.js', 'ai-schedule.js']) {
+    const validate = sandbox.validateAICourses;
+    for (const file of ['academic-status.js', 'api.js', 'ai-chat.js', 'ai-schedule.js']) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../../Frontend/js', file), 'utf8'), sandbox, { filename: file });
     }
+    sandbox.validateAICourses = validate;
     return { sandbox, elements, yearTab, alerts, storage, confirms: () => confirmCount, redraws: () => redraws };
 }
 
@@ -85,11 +87,15 @@ test('initial timetable and master catalog requests overlap and share the master
     runFile(sandbox, 'api.js');
     const loading = sandbox.fetchCourses();
     const master = sandbox.getMasterCourseRows();
+    const gradeCatalog = sandbox.getMasterCourseCatalog();
     const urls = [...pending.keys()];
     assert.equal(urls.length, 2);
-    const courseUrl = urls.find(url => url.endsWith('/api/courses'));
-    pending.get(courseUrl)({ ok: true, json: async () => ({ status: 'success', data: [{ COURSECODE: 'TEST1001' }] }) });
+    const courseUrl = urls.find(url => url.endsWith('/api/courses?metadata=1'));
+    const source = { provider: 'oracle', table: 'EXP_COURSE' };
+    pending.get(courseUrl)({ ok: true, json: async () => ({ status: 'success', data: [{ COURSECODE: 'TEST1001' }], source }) });
     assert.equal((await master)[0].COURSECODE, 'TEST1001');
+    assert.equal((await gradeCatalog).rows, await master);
+    assert.equal((await gradeCatalog).source, source);
     pending.get(urls.find(url => url.includes('/api/timetable?')))({ ok: true, json: async () => ({ data: [] }) });
     await loading;
     assert.equal(sandbox.getMasterCourseRows(), master);
@@ -467,7 +473,6 @@ test('advisor requests use the current Auth session and ignore the legacy storag
     sandbox.supabaseClient = { auth: { getSession: async () => ({ data: { session: {
         access_token: 'fixture-token', user: { id: authUser }
     } } }) } };
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../../Frontend/js/api.js'), 'utf8'), sandbox);
     await sandbox.requestAIProfile();
     await sandbox.requestAIChat({ message: 'แนะนำวิชา' });
     assert.equal(requests[0].url, 'http://localhost:3000/api/ai/profile');
@@ -662,7 +667,7 @@ test('academic year choices list published years and mark the unpublished latest
         { academicYear: 2569, semester: 1, classes: 9 }];
     assert.deepEqual(JSON.parse(JSON.stringify(sandbox.aiAcademicYearChoices(terms, 3))), [
         { year: 2567, label: '2567' }, { year: 2568, label: '2568' },
-        { year: 2569, label: '2569 (ยังไม่ประกาศตาราง ใช้เวลาอ้างอิงปี 2568)' }]);
+        { year: 2569, label: '2569 (ยังไม่พบข้อมูลเปิดสอน)' }]);
     assert.deepEqual(JSON.parse(JSON.stringify(sandbox.aiAcademicYearChoices(terms, 1))).map(choice => choice.year), [2569]);
 });
 
@@ -671,10 +676,11 @@ test('reference sections are labelled in the confirmation and kept on the timeta
     let confirmation;
     sandbox.confirmAppAction = text => { confirmation = text; return true; };
     sandbox.validateAICourses = async () => ({ status: 'success', context: { ...context },
+        metadata: { dataStatus: 'HISTORICAL_REFERENCE', originalSource: 'ORACLE', sourceAcademicYear: 2568, sourceSemester: 2 },
         courses: [{ ...structuredClone(offering), reference: true, sourceAcademicYear: 2568, sourceSemester: 2 }] });
     const added = await sandbox.applyAICoursesList([{ courseCode: 'TEST1001', classId: 'fixture-class-1', section: 'A' }], { ...context });
     assert.equal(added, true);
-    assert.match(confirmation, /ข้อมูลจำลอง: 1 วิชาใช้เวลาเรียนอ้างอิงจาก ปี 2568 เทอม 2 ยังไม่ยืนยันเวลาเปิดสอนปีการศึกษา 2569 และใช้ลงทะเบียนจริงไม่ได้/);
+    assert.match(confirmation, /ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลังจาก Oracle ปีการศึกษา 2568 ภาคเรียนที่ 2 เพื่อทดลองจัดตารางเท่านั้น/);
     assert.match(confirmation, /กลุ่ม A \(เวลาอ้างอิง ปี 2568 เทอม 2\)/);
     // Saved rows keep the data type, source term and verification state.
     assert.ok(sandbox.selectedCoursesData.every(row => row.reference === true && row.dataType === 'historical_simulation'
@@ -692,7 +698,7 @@ test('automatic plan explains why a planned course was skipped', async () => {
         data: [{ COURSECODE: 'TEST1002' }], offerings: [], courseStatus: { TEST1002: 'not_offered' } }) });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../Frontend/js/auto-recommend.js'), 'utf8'), sandbox);
     await sandbox.handleAutoRecommend();
-    assert.match(alerts[0], /TEST1002 — ไม่เปิดสอนในปีการศึกษาและภาคเรียนนี้/);
+    assert.match(alerts[0], /TEST1002 — พบรายวิชา แต่ยังไม่พบเวลาเรียนที่ตรวจสอบได้/);
 });
 
 // ---- V5: shared planner term, course search and simulation labels ----
@@ -708,6 +714,49 @@ function plannerBrowser() {
     runFile(env.sandbox, 'plan-term.js');
     return { ...env, events };
 }
+
+test('Planner and Advisor report the same checked target and actual historical source', async () => {
+    const { sandbox, elements } = plannerBrowser();
+    const summary = new Element();
+    const notice = new Element();
+    elements.set('plan-term-summary', summary);
+    elements.set('plan-sim-notice', notice);
+    sandbox.setPlanAcademicYear(context.academicYear);
+
+    const { createAIAdvisor } = require('../src/services/aiAdvisor');
+    const { ORACLE_SOURCE, offeringMetadata } = require('../src/services/academicData');
+    const historical = { ...offering, reference: true, sourceAcademicYear: 2568, sourceSemester: 1 };
+    const metadata = offeringMetadata(ORACLE_SOURCE, context, { offerings: [historical], found: true, published: false });
+    const advisor = createAIAdvisor({
+        repository: { read: async () => ({ program: { name: context.major, curriculumYear: context.curriculumYear },
+            plan: [offering], offerings: [historical], term: { published: false }, metadata, sources: [], warnings: [] }) },
+        complete: () => assert.fail('Status reporting should not call the language model')
+    });
+    const response = await advisor.chat({ message: 'ปี 3 เทอม 2 มีกลุ่มเรียนอะไรเปิดบ้าง', context });
+    const missing = 'ยังไม่พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2 จากฐานข้อมูลที่ระบบตรวจสอบ';
+    const reference = 'ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลังจาก Oracle ปีการศึกษา 2568 ภาคเรียนที่ 1 เพื่อทดลองจัดตารางเท่านั้น ไม่ใช่ตารางเปิดสอนจริงของเทอมเป้าหมาย';
+    assert.ok(response.reply.includes(missing));
+    assert.ok(response.reply.includes(reference));
+    assert.deepEqual(response.metadata, metadata);
+
+    sandbox.setPlannerAcademicMetadata(metadata);
+    sandbox.selectedCoursesData = [{ ...historical, metadata, code: 'TEST1001 (G.A)' }];
+    sandbox.refreshPlanNotice();
+    assert.equal(summary.children[0].textContent, missing);
+    assert.equal(notice.children[0].textContent, reference);
+
+    sandbox.planTerm.metadata = { ...ORACLE_SOURCE, coverageChecked: true };
+    elements.get('semester-text').textContent = 'เทอมที่ 3';
+    sandbox.setPlanAcademicYear(2570);
+    assert.match(summary.children[0].textContent, /ปีการศึกษา 2570 ภาคเรียนที่ 3/);
+    assert.doesNotMatch(summary.children[0].textContent, /2569/);
+
+    sandbox.setPlannerAcademicMetadata({ sourceSystem: 'SUPABASE', dataStatus: 'NOT_SYNCED' });
+    assert.match(summary.children[0].textContent, /ยังไม่ได้ซิงก์เข้า Academic Mirror/);
+    assert.doesNotMatch(summary.children[1].children[1].textContent, /Oracle/);
+    sandbox.setPlannerAcademicMetadata({ dataStatus: 'SOURCE_UNAVAILABLE' });
+    assert.match(summary.children[0].textContent, /เชื่อมต่อแหล่งข้อมูลการเรียนไม่ได้/);
+});
 
 test('V5: one planner state drives the schedule context, the timetable source and change events', () => {
     const { sandbox, events } = plannerBrowser();
@@ -735,8 +784,8 @@ test('V5: draft banner names simulated sources, missing times and a timetable pu
         { id: 'b', code: 'TEST1003', no_time: true }];
     sandbox.refreshPlanNotice();
     const text = notice.children.map(child => child.textContent).join('\n');
-    assert.match(text, /วิชาจำลอง 1 วิชา ใช้เวลาอ้างอิงจาก ปี 2568 เทอม 2 ยังไม่ใช่ตารางลงทะเบียนจริง/);
-    assert.match(text, /ปีการศึกษา 2569 เทอม 2 มีตารางสอนจริงใน Oracle แล้ว/);
+    assert.match(text, /ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลัง ปีการศึกษา 2568 ภาคเรียนที่ 2 เพื่อทดลองจัดตารางเท่านั้น/);
+    assert.match(text, /ระบบพบกลุ่มเรียนในเทอมเป้าหมายแล้ว/);
     assert.match(text, /มี 1 วิชาที่ไม่มีเวลาเรียน จึงตรวจเวลาชนกันได้ไม่ครบถ้วน/);
     assert.equal(notice.hidden, false);
 });

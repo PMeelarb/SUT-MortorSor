@@ -36,10 +36,18 @@ function initReviewSystem() {
         return `<div class="stars" style="margin-bottom: 0;">${starsHTML}</div>`;
     };
 
-  async function fetchCoursesFromAPI(keyword = '') {
+    function showCourseSearchStatus(text) {
+        const message = document.createElement('div');
+        message.className = 'catalog-empty';
+        message.style.gridColumn = '1/-1';
+        message.textContent = text;
+        reviewGrid.replaceChildren(message);
+    }
+
+    async function fetchCoursesFromAPI(keyword = '') {
         if (!reviewGrid) return;
         try {
-            const courses = await getMasterCourseRows();
+            const { rows: courses, metadata } = await getMasterCourseCatalog();
             reviewGrid.innerHTML = '';
 
             if (courses.length > 0) {
@@ -63,7 +71,7 @@ function initReviewSystem() {
                 });
 
                 if(uniqueCourses.length === 0) {
-                    reviewGrid.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: #9ca3af; padding: 40px;">ไม่พบรายวิชาที่ค้นหา</div>`;
+                    showCourseSearchStatus(AcademicStatus.catalogMiss(metadata || { dataStatus: 'COURSE_ONLY' }));
                     return;
                 }
 
@@ -83,10 +91,10 @@ function initReviewSystem() {
                     reviewGrid.appendChild(card);
                 });
             } else {
-                reviewGrid.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: #9ca3af; padding: 40px;">ไม่พบรายวิชาที่ค้นหา</div>`;
+                showCourseSearchStatus(AcademicStatus.catalogMiss(metadata || { dataStatus: 'COURSE_ONLY' }));
             }
         } catch (error) {
-            reviewGrid.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: #ef4444; padding: 40px;">ไม่สามารถเชื่อมต่อฐานข้อมูลได้</div>`;
+            showCourseSearchStatus(error.message);
         }
     }
 

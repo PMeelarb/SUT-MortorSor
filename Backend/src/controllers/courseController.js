@@ -1,8 +1,11 @@
 const database = require('../config/oracle');
-const { createAcademicRepository } = require('../repositories/academicRepository');
+// ACADEMIC_SOURCE picks Oracle (default) or the published Supabase mirror.
+const { createRepository } = require('../config/academicSource');
 const { contextFromRequest, requireContext, sourceFromRequest } = require('../services/aiAdvisor');
-const { courseKey, AdvisorError } = require('../services/academicData');
-const { classLevelIds } = require('../config/academic');
+const { courseKey, AdvisorError, dayName, verifiedMeetingTimes,
+    academicMetadata, offeringMetadata } = require('../services/academicData');
+
+const createAcademicRepository = () => createRepository(database);
 
 const querySource = query => sourceFromRequest({
     mode: query.mode || undefined, sourceAcademicYear: query.sourceAcademicYear, sourceSemester: query.sourceSemester
@@ -11,91 +14,46 @@ const { sendAdvisorError } = require('./aiChatController');
 
 // 📦 ฟังก์ชันที่ 1: ดึงรายวิชา 
 exports.getAllCourses = async (req, res) => {
-    let connection;
+    const withMetadata = req.query.metadata === '1';
     try {
-        connection = await database.oracledb.getConnection();
-        const result = await connection.execute(
-            `SELECT COURSECODE, COURSENAME, COURSEUNIT 
-             FROM EXP_COURSE`,
-            [], 
-            { 
-                outFormat: database.oracledb.OUT_FORMAT_OBJECT,
-                maxRows: 50000 
-            }
-        );
-        res.status(200).json({ status: "success", total: result.rows.length, data: result.rows });
+        const repository = createAcademicRepository();
+        const data = await repository.readCourseCatalog({ withMetadata });
+        res.status(200).json({
+            status: 'success', total: data.length, data,
+            // COURSEID is the Oracle identity in both sources, so the catalog keeps the Oracle table name.
+            ...(withMetadata ? { source: { provider: 'oracle', table: 'EXP_COURSE' },
+                metadata: academicMetadata(repository.source, {}, { found: data.length > 0, searched: true }) } : {})
+        });
     } catch (err) {
-        console.error('[courses] RETRIEVAL_FAILED', /^(?:ORA|NJS|DPI)-\d+$/.test(err?.code) ? err.code : 'unknown');
-        res.status(500).json({ status: 'error', error: "ไม่สามารถดึงข้อมูลจาก Oracle ได้" });
-    } finally {
-        if (connection) {
-            try { await connection.close(); } catch (err) { console.error(err); }
-        }
+        sendAdvisorError(res, err);
     }
 };
 
 /// ⏰ ฟังก์ชันที่ 2: ดึงตารางเรียนของปีการศึกษา/ภาคเรียนที่ระบุ (ห้ามเดาปีหรือเทอม)
-// Verified read-only on 2026-11-21: EXP_SYSTIMEWEEK maps WEEKDAY (1 = อาทิตย์),
-// EXP_SYSTIMESLOT holds 5-minute slots 1–288, and a meeting ends at the start of
-// slot TIMESLOTTO + 1. Only EXP_LEVELID values from config are returned.
+// The query lives in the repository of the configured source (Oracle or Supabase mirror).
 exports.getTimetable = async (req, res) => {
     const acadyear = Number(req.query.acadyear);
     const semester = Number(req.query.semester);
     if (!Number.isInteger(acadyear) || acadyear < 1900 || acadyear > 3000 || ![1, 2, 3].includes(semester)) {
         return res.status(400).json({ status: 'error', error: 'ต้องระบุปีการศึกษา (acadyear) และภาคเรียน (semester 1–3)' });
     }
-    let connection;
     try {
-        connection = await database.oracledb.getConnection();
-        const keyword = req.query.keyword;
-        const levels = Object.fromEntries(classLevelIds().map((id, index) => [`level${index}`, id]));
+        const repository = createAcademicRepository();
+        const rows = await repository.readTimetable({ academicYear: acadyear, semester, keyword: req.query.keyword });
 
-        let sqlQuery = `
-            SELECT
-                crs.COURSECODE, crs.COURSENAME, crs.COURSEUNIT, c.CLASSID, c.SECTION,
-                TRIM(wk.WEEKCALLLONG) AS DAY_NAME,
-                TRIM(ts_from.TIMEOF) AS START_TIME,
-                TRIM(ts_end.TIMEOF) AS END_TIME,
-                TO_CHAR(cem.EXAMDATE, 'DD/MM/YYYY') AS MID_DATE,
-                TO_CHAR(cem.EXAMTIMEFROM, 'HH24:MI') AS MID_START,
-                TO_CHAR(cem.EXAMTIMETO, 'HH24:MI') AS MID_END,
-                TO_CHAR(cef.EXAMDATE, 'DD/MM/YYYY') AS FIN_DATE,
-                TO_CHAR(cef.EXAMTIMEFROM, 'HH24:MI') AS FIN_START,
-                TO_CHAR(cef.EXAMTIMETO, 'HH24:MI') AS FIN_END
-            FROM EXP_CLASS c
-            JOIN EXP_COURSE crs ON c.COURSEID = crs.COURSEID
-            LEFT JOIN EXP_CLASSTIMETABLE ct ON c.CLASSID = ct.CLASSID
-            LEFT JOIN EXP_SYSTIMEWEEK wk ON wk.WEEKDAY = ct.WEEKDAY
-            LEFT JOIN EXP_SYSTIMESLOT ts_from ON ts_from.TIMESLOT = ct.TIMESLOTFROM
-            LEFT JOIN EXP_SYSTIMESLOT ts_end ON ts_end.TIMESLOT = ct.TIMESLOTTO + 1
-            LEFT JOIN EXP_CLASSEXAM cem ON c.CLASSID = cem.CLASSID AND cem.EXAMCODE = 'M'
-            LEFT JOIN EXP_CLASSEXAM cef ON c.CLASSID = cef.CLASSID AND cef.EXAMCODE = 'F'
-            WHERE c.ACADYEAR = :acadyear AND c.SEMESTER = :semester
-              AND c.LEVELID IN (${Object.keys(levels).map(name => `:${name}`).join(', ')})
-        `;
-
-        const bindParams = { acadyear, semester, ...levels };
-
-        if (keyword) {
-            sqlQuery += ` AND (LOWER(crs.COURSECODE) LIKE LOWER(:keyword) OR LOWER(crs.COURSENAME) LIKE LOWER(:keyword))`;
-            bindParams.keyword = `%${keyword}%`;
+        const groups = new Map();
+        for (const row of rows) {
+            if (!groups.has(row.CLASSID)) groups.set(row.CLASSID, []);
+            groups.get(row.CLASSID).push(row);
         }
-
-        const result = await connection.execute(
-            sqlQuery, bindParams,
-            { outFormat: database.oracledb.OUT_FORMAT_OBJECT, maxRows: 50000 }
-        );
-
-        res.status(200).json({ status: "success", total: result.rows.length, data: result.rows });
-
+        const current = [...groups].some(([classId, meetings]) => classId != null && verifiedMeetingTimes(meetings.map(row => ({
+            day: dayName(row.DAY_NAME), start: row.START_TIME, end: row.END_TIME
+        }))));
+        res.status(200).json({ status: 'success', total: rows.length, data: rows,
+            metadata: academicMetadata(repository.source, { academicYear: acadyear, semester },
+                { current, found: rows.length > 0, searched: true }) });
     } catch (err) {
-        // Log only the driver code; messages can contain SQL or bind values.
-        console.error('[timetable] RETRIEVAL_FAILED', /^(?:ORA|NJS|DPI)-\d+$/.test(err?.code) ? err.code : 'unknown');
-        res.status(500).json({ status: 'error', error: 'ไม่สามารถดึงข้อมูลตารางเรียนได้' });
-    } finally {
-        if (connection) {
-            try { await connection.close(); } catch (err) {}
-        }
+        sendAdvisorError(res, err);
     }
 };
 
@@ -106,12 +64,12 @@ exports.getStudyPlan = async (req, res) => {
         const context = contextFromRequest(req.query);
         requireContext(context);
         const source = querySource(req.query);
-        const evidence = await createAcademicRepository(database).read(context, { source });
+        const evidence = await createAcademicRepository().read(context, { source });
         const data = evidence.plan.map(course => ({
             COURSECODE: course.courseCode, COURSENAME: course.courseName, COURSEUNIT: course.credits
         }));
         res.json({ status: 'success', total: data.length, data, context, source,
-            offerings: evidence.offerings, sources: evidence.sources, outcome: evidence.status,
+            offerings: evidence.offerings, metadata: evidence.metadata, sources: evidence.sources, outcome: evidence.status,
             term: evidence.term ?? null, courseStatus: evidence.courseStatus ?? {},
             alternativeTerms: evidence.alternativeTerms ?? {},
             unresolvedPlanRows: evidence.unresolvedPlanRows ?? 0 });
@@ -128,7 +86,7 @@ exports.getTermCatalog = async (req, res) => {
         const missing = ['faculty', 'major', 'academicYear', 'semester'].filter(name => !context[name]);
         if (missing.length) throw new AdvisorError('CONTEXT_REQUIRED', 'ต้องมีสำนักวิชา สาขา ปีการศึกษา และภาคเรียนก่อนค้นรายวิชา', 400);
         const source = querySource(req.query);
-        const catalog = await createAcademicRepository(database).readTermCatalog(context, source);
+        const catalog = await createAcademicRepository().readTermCatalog(context, source);
         const { status: outcome, ...data } = catalog;
         res.set('Cache-Control', 'no-store').json({ status: 'success', outcome, context, source, ...data });
     } catch (error) {
@@ -139,67 +97,34 @@ exports.getTermCatalog = async (req, res) => {
 // Academic terms that have classes in Oracle, for choosing a real academic year.
 exports.getOfferedTerms = async (req, res) => {
     try {
-        const terms = await createAcademicRepository(database).readTerms();
-        res.set('Cache-Control', 'no-store').json({ status: 'success', terms });
+        const repository = createAcademicRepository();
+        const terms = await repository.readTerms();
+        res.set('Cache-Control', 'no-store').json({ status: 'success', terms,
+            metadata: { ...academicMetadata(repository.source, {}, { found: terms.length > 0, searched: true }),
+                coverageChecked: true } });
     } catch (error) {
         sendAdvisorError(res, error);
     }
 };
 
 exports.getAllCoursesForReview = async (req, res) => {
-    let connection;
     try {
-        connection = await database.oracledb.getConnection();
-        
-        const keyword = req.query.keyword ? req.query.keyword.trim() : ''; 
-
-        const codeKeyword = `${keyword}%`; 
-        const nameKeyword = `%${keyword}%`;
-
-        let sqlQuery = `
-            SELECT DISTINCT COURSECODE, COURSENAME 
-            FROM EXP_COURSE 
-            WHERE LOWER(COURSECODE) LIKE LOWER(:codeKeyword) 
-               OR LOWER(COURSENAME) LIKE LOWER(:nameKeyword)
-            ORDER BY COURSECODE ASC
-            FETCH FIRST 50 ROWS ONLY
-        `;
-
-        const result = await connection.execute(
-            sqlQuery,
-            { codeKeyword: codeKeyword, nameKeyword: nameKeyword },
-            { outFormat: database.oracledb.OUT_FORMAT_OBJECT }
-        );
-
-        res.status(200).json({ status: "success", data: result.rows });
-
+        const keyword = req.query.keyword ? req.query.keyword.trim() : '';
+        const rows = await createAcademicRepository().searchCourses(keyword);
+        res.status(200).json({ status: "success", data: rows });
     } catch (err) {
-        console.error("❌ Error fetching courses for review:", err);
+        console.error("❌ Error fetching courses for review:", err?.code || err?.message);
         res.status(500).json({ error: "ไม่สามารถดึงรายวิชาได้" });
-    } finally {
-        if (connection) {
-            try { await connection.close(); } catch (err) {}
-        }
     }
 };
 
 exports.getAllPrograms = async (req, res) => {
-    let connection;
     try {
-        connection = await database.oracledb.getConnection();
-        
-        let sqlQuery = `
-            SELECT DISTINCT f.FACULTYNAME, p.PROGRAMNAME 
-            FROM EXP_PROGRAM p
-            JOIN EXP_FACULTY f ON p.FACULTYID = f.FACULTYID
-            WHERE p.PROGRAMNAME IS NOT NULL AND f.FACULTYNAME IS NOT NULL
-        `;
-
-        const result = await connection.execute(sqlQuery, [], { outFormat: database.oracledb.OUT_FORMAT_OBJECT });
+        const rows = await createAcademicRepository().readProgramNames();
 
         const groupedData = {};
 
-        result.rows.forEach(row => {
+        rows.forEach(row => {
             const faculty = row.FACULTYNAME.trim();
             const rawMajor = row.PROGRAMNAME.trim();
 
@@ -219,12 +144,8 @@ exports.getAllPrograms = async (req, res) => {
         res.status(200).json({ status: "success", data: finalData });
 
     } catch (err) {
-        console.error("❌ Error fetching programs:", err);
+        console.error("❌ Error fetching programs:", err?.code || err?.message);
         res.status(500).json({ error: "ไม่สามารถดึงข้อมูลสาขาวิชาได้" });
-    } finally {
-        if (connection) {
-            try { await connection.close(); } catch (err) {}
-        }
     }
 };
 
@@ -237,7 +158,8 @@ exports.getCourseForAI = async (req, res) => {
     try {
         const context = contextFromRequest(req.query);
         requireContext(context);
-        const evidence = await createAcademicRepository(database).read(context);
+        const repository = createAcademicRepository();
+        const evidence = await repository.read(context);
         const requestedCode = courseKey(req.params.courseCode);
         const offerings = evidence.offerings.filter(course => course.courseCode === requestedCode
             && (!req.query.section || course.section === String(req.query.section)));
@@ -248,11 +170,13 @@ exports.getCourseForAI = async (req, res) => {
             MID_DATE: null, MID_START: null, MID_END: null,
             FIN_DATE: null, FIN_START: null, FIN_END: null
         })));
+        const metadata = offeringMetadata(repository.source, context, { offerings, published: evidence.term?.published,
+            found: evidence.plan.some(course => course.courseCode === requestedCode) });
         if (!data.length) {
             return res.status(404).json({ status: 'error', code: 'OFFERING_NOT_FOUND',
-                error: 'ไม่พบกลุ่มเรียนในขอบเขตหลักสูตร ปีการศึกษา และภาคเรียนที่ระบุ' });
+                error: 'ไม่พบกลุ่มเรียนในขอบเขตหลักสูตร ปีการศึกษา และภาคเรียนที่ระบุ', metadata });
         }
-        res.json({ status: 'success', data, context, sources: evidence.sources });
+        res.json({ status: 'success', data, context, metadata, sources: evidence.sources });
     } catch (error) {
         sendAdvisorError(res, error);
     }

@@ -1,5 +1,6 @@
 const { inspectAcademicSchema } = require('./academicSchema');
-const { AdvisorError, courseKey, creditValue, clockTime, completeOffering } = require('../services/academicData');
+const { AdvisorError, courseKey, creditValue, clockTime, completeOffering, ORACLE_SOURCE,
+    academicMetadata, offeringMetadata, connectAcademic, verifiedMeetingTimes } = require('../services/academicData');
 const { classLevelIds } = require('../config/academic');
 
 // EXP_CLASS.LEVELID filter (e.g. undergraduate only). Returns SQL plus its own binds.
@@ -93,8 +94,14 @@ async function readOfferings(connection, outFormat, schema, context, scope, term
     if (result.rows.length > limit) {
         throw new AdvisorError('RESULT_LIMIT', 'ผลค้นกลุ่มเรียนมีจำนวนมาก กรุณาระบุขอบเขตให้แคบลง');
     }
+    return shapeOfferings(result.rows, context, term, schema.resolveDay);
+}
+
+// Groups offering rows (one row per meeting) into sections. Shared with the
+// Supabase mirror, whose queries return the same column names.
+function shapeOfferings(rows, context, term, resolveDay, source = ORACLE_SOURCE) {
     const offerings = new Map();
-    for (const row of result.rows) {
+    for (const row of rows) {
         const classId = String(row.CLASSID ?? '');
         const section = String(row.SECTION ?? '').trim();
         const course = courseFromRow(row);
@@ -116,12 +123,22 @@ async function readOfferings(connection, outFormat, schema, context, scope, term
             || group.courseName !== course.courseName || group.credits !== course.credits) {
             throw new AdvisorError('DATA_AMBIGUOUS', 'พบข้อมูลกลุ่มเรียนที่มีรหัสกลุ่มเดียวกันหลายรายการ');
         }
-        const meeting = { day: schema.resolveDay(row.WEEKDAY), start: clockTime(row.START_TIME), end: clockTime(row.END_TIME) };
+        const meeting = { day: resolveDay(row.WEEKDAY), start: clockTime(row.START_TIME), end: clockTime(row.END_TIME) };
         if (!group.meetings.some(item => item.day === meeting.day && item.start === meeting.start && item.end === meeting.end)) {
             group.meetings.push(meeting);
         }
     }
-    return [...offerings.values()].map(group => ({ ...group, actionable: completeOffering(group) }));
+    return [...offerings.values()]
+        .filter(group => !group.reference || (group.sourceAcademicYear && group.sourceSemester
+            && group.sourceAcademicYear * 10 + group.sourceSemester < context.academicYear * 10 + context.semester))
+        .map(group => {
+            const actionable = completeOffering(group);
+            const current = !group.reference && Boolean(group.classId) && verifiedMeetingTimes(group.meetings);
+            return { ...group, actionable, metadata: academicMetadata(source, context, {
+                current, historical: group.reference && actionable, found: true,
+                sourceAcademicYear: group.sourceAcademicYear, sourceSemester: group.sourceSemester
+            }) };
+        });
 }
 
 async function termPublished(connection, outFormat, schema, context) {
@@ -150,7 +167,7 @@ async function readTermOfferings(connection, outFormat, schema, context, scope, 
 
 // For courses with no usable section at all: the latest term (any semester)
 // that has complete times, offered to the user as an explicit choice only.
-async function readAlternativeTerms(connection, outFormat, schema, scope, codes) {
+async function readAlternativeTerms(connection, outFormat, schema, scope, codes, term) {
     if (!codes.length || !schema.timetable) return {};
     const table = schema.tableName;
     const level = schema.level('h');
@@ -159,9 +176,10 @@ async function readAlternativeTerms(connection, outFormat, schema, scope, codes)
         FROM ${table('EXP_COURSE')} c
         JOIN ${table('EXP_CLASS')} h ON h.COURSEID = c.COURSEID
         WHERE ${scope.filter} AND h.SEMESTER BETWEEN 1 AND 3 AND ${level.sql}
+          AND (h.ACADYEAR < :targetYear OR (h.ACADYEAR = :targetYear AND h.SEMESTER < :targetSemester))
           AND EXISTS (SELECT 1 FROM ${table('EXP_CLASSTIMETABLE')} ht WHERE ht.CLASSID = h.CLASSID
               AND ht.WEEKDAY IS NOT NULL AND ht.TIMESLOTFROM IS NOT NULL AND ht.TIMESLOTTO IS NOT NULL)
-        GROUP BY c.COURSECODE`, { ...scope.binds, ...level.binds }, { outFormat });
+        GROUP BY c.COURSECODE`, { ...scope.binds, ...level.binds, targetYear: term.academicYear, targetSemester: term.semester }, { outFormat });
     const wanted = new Set(codes);
     return Object.fromEntries(result.rows.map(row => [courseKey(row.COURSECODE), Number(row.LATEST_TERM)])
         .filter(([code, value]) => wanted.has(code) && Number.isInteger(value) && value > 0)
@@ -185,8 +203,10 @@ async function termEvidence(connection, outFormat, schema, scope, termOfferings,
     const courseStatus = courseOfferingStatus(plan, termOfferings.offerings, termOfferings.term);
     const missing = Object.keys(courseStatus).filter(code => ['not_offered', 'unpublished'].includes(courseStatus[code]));
     const alternativeTerms = termOfferings.term.mode === 'simulate'
-        ? await readAlternativeTerms(connection, outFormat, schema, scope, missing) : {};
-    return { term: termOfferings.term, courseStatus, alternativeTerms };
+        ? await readAlternativeTerms(connection, outFormat, schema, scope, missing, termOfferings.term) : {};
+    return { term: termOfferings.term, courseStatus, alternativeTerms,
+        metadata: offeringMetadata(ORACLE_SOURCE, termOfferings.term, { offerings: termOfferings.offerings,
+            found: plan.length > 0, published: termOfferings.term.published }) };
 }
 
 async function findProgram(connection, outFormat, table, context) {
@@ -277,7 +297,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
     const inspect = async (...args) => ({ ...await inspectAcademicSchema(...args), level });
 
     async function read(context, { includeOfferings = Boolean(context.academicYear), source } = {}) {
-        const connection = await database.oracledb.getConnection();
+        const connection = await connectAcademic(database);
         try {
             const outFormat = database.oracledb.OUT_FORMAT_OBJECT;
             const schema = await inspect(connection, outFormat, { offerings: includeOfferings });
@@ -286,7 +306,8 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             if (!found.program) {
                 return {
                     program: null, plan: [], offerings: [], sources: [], warnings: schema.warnings,
-                    status: found.status, curriculumYears: found.curriculumYears
+                    status: found.status, curriculumYears: found.curriculumYears,
+                    metadata: academicMetadata(ORACLE_SOURCE, {}, { searched: found.status !== 'ambiguous_program' })
                 };
             }
             const program = found.program;
@@ -327,6 +348,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
                 status: unresolvedPlanRows ? (plan.length ? 'plan_partial' : 'plan_incomplete') : 'found',
                 program: programInfo(program),
                 plan, unresolvedPlanRows,
+                metadata: academicMetadata(ORACLE_SOURCE, {}, { found: plan.length > 0, searched: !unresolvedPlanRows }),
                 offerings, ...await termEvidence(connection, outFormat, schema, scope, termOfferings, plan),
                 sources: [planSource, ...(termOfferings ? [offeringSource(schema, offerings)] : [])],
                 warnings: schema.warnings
@@ -339,7 +361,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
     // strictOfferings=false: an info question still answers when the offering
     // lookup is ambiguous; it only skips the offering part.
     async function readCourse(search, context, { includeOfferings = false, source, strictOfferings = true } = {}) {
-        const connection = await database.oracledb.getConnection();
+        const connection = await connectAcademic(database);
         try {
             const outFormat = database.oracledb.OUT_FORMAT_OBJECT;
             // With the student's program known, also report where the course sits in that program.
@@ -370,7 +392,9 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             const scope = { filter: 'c.COURSEID = :courseId', binds: { courseId: result.rows[0]?.COURSEID } };
             const termOfferings = canQuery ? await readTermOfferings(connection, outFormat, schema, context, scope, source) : null;
             const offerings = termOfferings?.offerings ?? [];
-            return { program: null, plan, offerings, ...await termEvidence(connection, outFormat, schema, scope, termOfferings, plan),
+            return { program: null, plan, offerings,
+                metadata: academicMetadata(ORACLE_SOURCE, {}, { found: plan.length > 0, searched: true }),
+                ...await termEvidence(connection, outFormat, schema, scope, termOfferings, plan),
                 ...(placement ? { placement } : {}),
                 sources: [catalogSource, ...(placement?.conditions.length ? [structureSource] : []),
                     ...(termOfferings ? [offeringSource(schema, offerings)] : [])], warnings: schema.warnings || [] };
@@ -381,13 +405,14 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
 
     // Curriculum structure: categories, credit totals and elective modules.
     async function readStructure(context) {
-        const connection = await database.oracledb.getConnection();
+        const connection = await connectAcademic(database);
         try {
             const outFormat = database.oracledb.OUT_FORMAT_OBJECT;
             const schema = await inspect(connection, outFormat, { offerings: false, structure: true });
             const table = schema.tableName;
             const found = await findProgram(connection, outFormat, table, context);
-            if (!found.program) return { program: null, conditions: [], status: found.status, curriculumYears: found.curriculumYears, sources: [] };
+            if (!found.program) return { program: null, conditions: [], status: found.status, curriculumYears: found.curriculumYears, sources: [],
+                metadata: academicMetadata(ORACLE_SOURCE, {}, { searched: found.status !== 'ambiguous_program' }) };
             const result = await connection.execute(`
                 SELECT ps.CONDITIONID, ps.DESCRIPTION, ps.CREDITTOTAL, ps.CONDITIONTYPE,
                        (SELECT COUNT(*) FROM ${table('EXP_COURSEINPROGRAM')} cip
@@ -403,7 +428,8 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
                 credits: Number.isFinite(Number(row.CREDITTOTAL)) && row.CREDITTOTAL !== null ? Number(row.CREDITTOTAL) : null,
                 type: String(row.CONDITIONTYPE ?? '').trim(), courseCount: Number(row.COURSE_COUNT) || 0
             })).filter(item => item.id && item.description).sort((a, b) => compareConditions(a.id, b.id));
-            return { status: 'found', program: programInfo(found.program), conditions, sources: [structureSource] };
+            return { status: 'found', program: programInfo(found.program), conditions, sources: [structureSource],
+                metadata: academicMetadata(ORACLE_SOURCE, {}, { found: conditions.length > 0, searched: true }) };
         } finally {
             await connection.close();
         }
@@ -412,13 +438,14 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
     // Course search for one planned term: program courses by category plus
     // other offered courses, each with real or clearly labelled historical sections.
     async function readTermCatalog(context, source) {
-        const connection = await database.oracledb.getConnection();
+        const connection = await connectAcademic(database);
         try {
             const outFormat = database.oracledb.OUT_FORMAT_OBJECT;
             const schema = await inspect(connection, outFormat, { structure: true });
             const table = schema.tableName;
             const found = await findProgram(connection, outFormat, table, context);
-            if (!found.program) return { status: found.status, curriculumYears: found.curriculumYears, program: null, term: null, courses: [] };
+            if (!found.program) return { status: found.status, curriculumYears: found.curriculumYears, program: null, term: null, courses: [],
+                metadata: academicMetadata(ORACLE_SOURCE, {}, { searched: found.status !== 'ambiguous_program' }) };
             const programId = found.program.PROGRAMID;
             const headings = await connection.execute(`
                 SELECT CONDITIONID, DESCRIPTION, DESCRIPTIONENG FROM ${table('EXP_PROGRAMSTRUCTURE')}
@@ -476,10 +503,15 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             }
             const list = [...courses.values()];
             const status = courseOfferingStatus(list, offerings, programTerm.term);
+            const settings = { published: programTerm.term.published };
             return {
                 status: 'found', program: programInfo(found.program), term: programTerm.term,
-                courses: list.map(course => ({ ...course, status: status[course.courseCode],
-                    sections: offerings.filter(group => group.courseCode === course.courseCode) }))
+                metadata: offeringMetadata(ORACLE_SOURCE, context, { ...settings, offerings, found: list.length > 0 }),
+                courses: list.map(course => {
+                    const sections = offerings.filter(group => group.courseCode === course.courseCode);
+                    return { ...course, status: status[course.courseCode], sections,
+                        metadata: offeringMetadata(ORACLE_SOURCE, context, { ...settings, offerings: sections, found: true }) };
+                })
                     .sort((a, b) => a.courseCode.localeCompare(b.courseCode)),
                 sources: [structureSource, offeringSource(schema, offerings)], warnings: schema.warnings
             };
@@ -490,7 +522,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
 
     // Terms with at least one class in EXP_CLASS. Semester 0 is not a study term.
     async function readTerms() {
-        const connection = await database.oracledb.getConnection();
+        const connection = await connectAcademic(database);
         try {
             const schema = await inspect(connection, database.oracledb.OUT_FORMAT_OBJECT, { plan: false, offerings: true });
             const result = await connection.execute(`
@@ -504,7 +536,105 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
         }
     }
 
-    return { read, readCourse, readStructure, readTermCatalog, readTerms };
+    // Queries moved unchanged from courseController so each source owns its SQL.
+    async function readCourseCatalog({ withMetadata = false } = {}) {
+        const connection = await connectAcademic(database);
+        try {
+            const result = await connection.execute(
+                `SELECT COURSECODE, COURSENAME, COURSEUNIT${withMetadata ? ', CAST(COURSEID AS VARCHAR2(40)) AS COURSEID, COURSENAMEENG' : ''}
+                 FROM EXP_COURSE`,
+                [], { outFormat: database.oracledb.OUT_FORMAT_OBJECT, maxRows: 50000 });
+            return withMetadata ? result.rows.map(row => ({
+                ...row,
+                COURSEID: row.COURSEID == null ? null : String(row.COURSEID).trim(),
+                CATALOG_CREDITS: creditValue(row.COURSEUNIT)
+            })) : result.rows;
+        } finally {
+            await connection.close();
+        }
+    }
+
+    // Verified read-only on 2026-11-21: EXP_SYSTIMEWEEK maps WEEKDAY (1 = อาทิตย์),
+    // EXP_SYSTIMESLOT holds 5-minute slots 1–288, and a meeting ends at the start of
+    // slot TIMESLOTTO + 1. Only EXP_LEVELID values from config are returned.
+    async function readTimetable({ academicYear, semester, keyword }) {
+        const connection = await connectAcademic(database);
+        try {
+            const levels = Object.fromEntries(levelIds.map((id, index) => [`level${index}`, id]));
+            let sqlQuery = `
+            SELECT
+                crs.COURSECODE, crs.COURSENAME, crs.COURSEUNIT, c.CLASSID, c.SECTION,
+                TRIM(wk.WEEKCALLLONG) AS DAY_NAME,
+                TRIM(ts_from.TIMEOF) AS START_TIME,
+                TRIM(ts_end.TIMEOF) AS END_TIME,
+                TO_CHAR(cem.EXAMDATE, 'DD/MM/YYYY') AS MID_DATE,
+                TO_CHAR(cem.EXAMTIMEFROM, 'HH24:MI') AS MID_START,
+                TO_CHAR(cem.EXAMTIMETO, 'HH24:MI') AS MID_END,
+                TO_CHAR(cef.EXAMDATE, 'DD/MM/YYYY') AS FIN_DATE,
+                TO_CHAR(cef.EXAMTIMEFROM, 'HH24:MI') AS FIN_START,
+                TO_CHAR(cef.EXAMTIMETO, 'HH24:MI') AS FIN_END
+            FROM EXP_CLASS c
+            JOIN EXP_COURSE crs ON c.COURSEID = crs.COURSEID
+            LEFT JOIN EXP_CLASSTIMETABLE ct ON c.CLASSID = ct.CLASSID
+            LEFT JOIN EXP_SYSTIMEWEEK wk ON wk.WEEKDAY = ct.WEEKDAY
+            LEFT JOIN EXP_SYSTIMESLOT ts_from ON ts_from.TIMESLOT = ct.TIMESLOTFROM
+            LEFT JOIN EXP_SYSTIMESLOT ts_end ON ts_end.TIMESLOT = ct.TIMESLOTTO + 1
+            LEFT JOIN EXP_CLASSEXAM cem ON c.CLASSID = cem.CLASSID AND cem.EXAMCODE = 'M'
+            LEFT JOIN EXP_CLASSEXAM cef ON c.CLASSID = cef.CLASSID AND cef.EXAMCODE = 'F'
+            WHERE c.ACADYEAR = :acadyear AND c.SEMESTER = :semester
+              AND c.LEVELID IN (${Object.keys(levels).map(name => `:${name}`).join(', ')})
+        `;
+            const bindParams = { acadyear: academicYear, semester, ...levels };
+            if (keyword) {
+                sqlQuery += ` AND (LOWER(crs.COURSECODE) LIKE LOWER(:keyword) OR LOWER(crs.COURSENAME) LIKE LOWER(:keyword))`;
+                bindParams.keyword = `%${keyword}%`;
+            }
+            const result = await connection.execute(sqlQuery, bindParams,
+                { outFormat: database.oracledb.OUT_FORMAT_OBJECT, maxRows: 50000 });
+            return result.rows;
+        } finally {
+            await connection.close();
+        }
+    }
+
+    async function searchCourses(keyword) {
+        const connection = await connectAcademic(database);
+        try {
+            const result = await connection.execute(`
+            SELECT DISTINCT COURSECODE, COURSENAME
+            FROM EXP_COURSE
+            WHERE LOWER(COURSECODE) LIKE LOWER(:codeKeyword)
+               OR LOWER(COURSENAME) LIKE LOWER(:nameKeyword)
+            ORDER BY COURSECODE ASC
+            FETCH FIRST 50 ROWS ONLY
+        `, { codeKeyword: `${keyword}%`, nameKeyword: `%${keyword}%` }, { outFormat: database.oracledb.OUT_FORMAT_OBJECT });
+            return result.rows;
+        } finally {
+            await connection.close();
+        }
+    }
+
+    async function readProgramNames() {
+        const connection = await connectAcademic(database);
+        try {
+            const result = await connection.execute(`
+            SELECT DISTINCT f.FACULTYNAME, p.PROGRAMNAME
+            FROM EXP_PROGRAM p
+            JOIN EXP_FACULTY f ON p.FACULTYID = f.FACULTYID
+            WHERE p.PROGRAMNAME IS NOT NULL AND f.FACULTYNAME IS NOT NULL
+        `, [], { outFormat: database.oracledb.OUT_FORMAT_OBJECT });
+            return result.rows;
+        } finally {
+            await connection.close();
+        }
+    }
+
+    return { read, readCourse, readStructure, readTermCatalog, readTerms,
+        readCourseCatalog, readTimetable, searchCourses, readProgramNames, source: ORACLE_SOURCE };
 }
 
-module.exports = { createAcademicRepository, normalizeSource };
+module.exports = { createAcademicRepository, normalizeSource,
+    // Pure helpers shared with the Supabase mirror repository.
+    shapeOfferings, courseFromRow, courseOfferingStatus, categoryOf, compareConditions, conditionParts,
+    programInfo, MAX_PLAN_ROWS, MAX_OFFERING_ROWS, MAX_TERM_CATALOG_ROWS, MAX_CATALOG_ROWS, MAX_STRUCTURE_ROWS,
+    MAX_PROGRAM_COURSES };

@@ -10,6 +10,26 @@ const { context, offering, evidence, mockDatabase } = require('./fixtures/academ
 const copy = value => structuredClone(value);
 const selection = { answerType: 'both', courseCodes: ['TEST1001'], classIds: ['fixture-class-1'] };
 
+test('Academic statuses distinguish empty, incomplete, unavailable and unsynced data', () => {
+    const { academicMetadata, offeringMetadata, ORACLE_SOURCE } = require('../src/services/academicData');
+    const status = require('../../Frontend/js/academic-status');
+    const oracle = evidence => offeringMetadata(ORACLE_SOURCE, context, evidence);
+    assert.equal(oracle({ offerings: [offering], found: true, published: true }).dataStatus, 'VERIFIED_CURRENT');
+    assert.equal(oracle({ offerings: [], found: false, published: false }).dataStatus, 'NOT_FOUND');
+    assert.equal(oracle({ offerings: [{ ...offering, meetings: [] }], found: true, published: true }).dataStatus, 'COURSE_ONLY');
+    assert.equal(oracle({ unavailable: true }).dataStatus, 'SOURCE_UNAVAILABLE');
+
+    const missingSnapshot = offeringMetadata({ sourceSystem: 'SUPABASE' }, context, { synced: false });
+    assert.equal(missingSnapshot.dataStatus, 'NOT_SYNCED');
+    assert.match(status.message(missingSnapshot), /ยังไม่ได้ซิงก์/);
+    assert.equal(academicMetadata().dataStatus, 'UNKNOWN');
+    assert.equal(missingSnapshot.originalSource, 'UNKNOWN');
+    assert.doesNotMatch(status.details(missingSnapshot).join(' '), /Oracle/);
+    const synced = academicMetadata({ sourceSystem: 'SUPABASE', originalSource: 'ORACLE',
+        lastSyncedAt: '2026-11-21T00:00:00Z' }, context, { current: true, synced: true });
+    assert.match(status.details(synced).join(' '), /Supabase Academic Mirror.*สำเนาข้อมูลจาก Oracle.*2026-11-21/);
+});
+
 test('V6 keeps a plan across term changes and checks verified sections against conversational restrictions', async () => {
     const afternoon = (section, day) => ({ ...offering, section, classId: `fixture-${section}`,
         meetings: [{ day, start: '13:00', end: '15:00' }] });
@@ -181,7 +201,7 @@ for (const [name, content] of [
 test('a plan-only course is shown without inventing a section or time', async () => {
     const { advisor } = setup({ content: JSON.stringify({ answerType: 'both', courseCodes: ['TEST1002'], classIds: [] }) });
     const result = await advisor.chat({ context, message: 'เปิดสอนไหม' });
-    assert.match(result.reply, /ไม่พบกลุ่มเปิดสอน/);
+    assert.match(result.reply, /ยังไม่พบเวลาเรียนที่ตรวจสอบได้/);
     assert.doesNotMatch(result.reply, /กลุ่ม 1|09:00/);
     assert.deepEqual(result.actions, []);
 });
@@ -567,7 +587,7 @@ test('follow-up keeps the plan scope, requests the academic year and filters ver
     const result = await advisor.chat({ message: 'ปีการศึกษา 2569', context: clarification.context, history: [first, second] });
     assert.match(result.reply, /วันจันทร์.*oracle-offerings/);
     assert.match(result.reply, /TEST1001.+กลุ่ม A/);
-    assert.match(result.reply, /TEST1002 — ไม่พบกลุ่มเปิดสอน/);
+    assert.match(result.reply, /TEST1002 — พบรายวิชา แต่ยังไม่พบเวลาเรียนที่ตรวจสอบได้/);
     assert.deepEqual(calls.read.map(item => item.academicYear), [null, 2569]);
 });
 
@@ -919,10 +939,10 @@ test('advisor reply warns that offerings are a reference schedule and explains m
         alternativeTerms: { TEST1002: { academicYear: 2568, semester: 3 } } } });
     const result = await advisor.chat({ message: 'ปี 3 เทอม 2 มีกลุ่มเรียนอะไรเปิดบ้าง', context });
     assert.equal(result.outcome, 'grounded');
-    assert.match(result.reply, /ปีการศึกษา 2569 ภาคเรียน 2 ยังไม่มีตารางสอนจริงใน Oracle/);
-    assert.match(result.reply, /ยังไม่ยืนยันการเปิดสอนปี 2569/);
+    assert.match(result.reply, /ยังไม่พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2 จากฐานข้อมูลที่ระบบตรวจสอบ/);
+    assert.match(result.reply, /เพื่อทดลองจัดตารางเท่านั้น/);
     assert.match(result.reply, /TEST1001 .*กลุ่ม A .*เวลาอ้างอิงจากปี 2568 เทอม 2 \(จำลอง\)/);
-    assert.match(result.reply, /TEST1002 — ไม่มีข้อมูลเวลาเรียนที่ตรวจสอบได้ มีเวลาเรียนล่าสุดที่ตรวจสอบได้ในปี 2568 เทอม 3 หากต้องการใช้ ให้เลือกเป็นแหล่งเวลาเอง/);
+    assert.match(result.reply, /TEST1002 — พบรายวิชา แต่ยังไม่พบเวลาเรียนที่ตรวจสอบได้ มีเวลาเรียนล่าสุดที่ตรวจสอบได้ในปี 2568 เทอม 3 หากต้องการใช้ ให้เลือกเป็นแหล่งเวลาเอง/);
 });
 
 // ---- Natural advisor V5 acceptance ----
@@ -1108,7 +1128,7 @@ test('V7 recognizes spoken category answers and only displays a different source
     const accepted = await advisor.chat({ message: 'วิชาเจอี', source: { mode: 'simulate', sourceAcademicYear: 2568, sourceSemester: 3 } },
         identity, clarify.conversationState);
     assert.equal(accepted.academicDetails.cards[0].groups[0].sourceSemester, 3);
-    assert.match(accepted.reply, /ใช้จำลองตาราง/);
+    assert.match(accepted.reply, /เพื่อทดลองจัดตารางเท่านั้น/);
     const nextTerm = await advisor.chat({ message: 'แล้วเทอมหน้าล่ะ' }, identity, accepted.conversationState);
     assert.equal(nextTerm.context.semester, 3);
     const free = await advisor.chat({ message: 'free elective' }, identity, clarify.conversationState);
@@ -1126,7 +1146,7 @@ test('V6 presents actual GE sections before using historical options and labels 
     assert.doesNotMatch(current.reply, /เวลาอ้างอิง|EXP_|\[oracle-offerings\]/);
     const historical = catalogAdvisor(false, true);
     const reference = await historical.advisor.chat(body, historical.identity);
-    assert.match(reference.reply, /ใช้จำลองตาราง/);
+    assert.match(reference.reply, /เพื่อทดลองจัดตารางเท่านั้น/);
     assert.deepEqual(reference.academicDetails.cards[0].groups[0], { section: '3', reference: true, sourceAcademicYear: 2568,
         sourceSemester: 2, meetings: [{ day: 'พฤหัสบดี', start: '13:00', end: '15:00' }] });
     assert.deepEqual(reference.actions, []);
@@ -1138,7 +1158,7 @@ test('GE on Thursday lists only general-education courses with a verified Thursd
     assert.equal(result.outcome, 'grounded');
     assert.deepEqual([reads[0].input.academicYear, reads[0].input.semester, reads[0].input.major], [2569, 2, context.major]);
     assert.match(result.reply, /วิชาศึกษาทั่วไป \(GE\) ของหลักสูตร สาขาทดสอบ ที่มีกลุ่มเรียนวันพฤหัสบดี ในปีการศึกษา 2569 ภาคเรียนที่ 2/);
-    assert.match(result.reply, /ยังไม่มีตารางสอนจริงใน Oracle/);
+    assert.match(result.reply, /พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2/);
     assert.ok(result.reply.indexOf('GEN1001') < result.reply.indexOf('GEN1002'));
     assert.match(result.reply, /กลุ่ม 1 — พฤหัสบดี 13:00–15:00\n/);
     assert.match(result.reply, /กลุ่ม 3 — พฤหัสบดี 13:00–15:00 \(เวลาอ้างอิงปี 2568 เทอม 2\)/);
@@ -1192,7 +1212,7 @@ test('"what is this course about" says Oracle has no description, never guesses,
     assert.match(result.reply, /IST201510 ชุมชนเสมือนจริง \(VIRTUAL COMMUNITY\) — 2 หน่วยกิต/);
     assert.match(result.reply, /ยังไม่มีคำอธิบายรายวิชา .*ผมจะไม่เดาเนื้อหาจากชื่อวิชา/);
     assert.match(result.reply, /หมวดในหลักสูตรของคุณ: หมวดวิชาศึกษาทั่วไป › กลุ่มวิชาศึกษาทั่วไปแบบเลือก/);
-    assert.match(result.reply, /ปีการศึกษา 2569 ภาคเรียนที่ 2: ยังไม่มีเวลาเรียนจริง มีเวลาอ้างอิง 1 กลุ่มจาก 2568\/2/);
+    assert.match(result.reply, /ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลัง ปีการศึกษา 2568 ภาคเรียนที่ 2/);
     assert.match(result.reply, /กลุ่ม 1 — พฤหัสบดี 08:00–10:00 \(เวลาอ้างอิงปี 2568 เทอม 2\)/);
     assert.match(result.reply, /reg\.sut\.ac\.th/);
 });

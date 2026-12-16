@@ -234,10 +234,11 @@ window.sendAIMessage = async function() {
         }
         const bubble = appendAIChatMessage(result.reply);
         renderAdvisorCourses(bubble, result.academicDetails);
-        if (Array.isArray(result.sources) && result.sources.length) {
+        if (result.metadata || result.sources?.length) {
             const sources = advisorDisclosure(result.academicDetails?.english ? 'Sources' : 'แหล่งข้อมูล', 'advisor-sources');
             const labels = document.createElement('p');
-            labels.textContent = result.sources.map(source => source.label).join(' | ');
+            labels.textContent = [...AcademicStatus.details(result.metadata, result.language === 'en'),
+                ...(result.sources || []).map(source => source.label)].join(' · ');
             sources.appendChild(labels);
             bubble.appendChild(sources);
         }

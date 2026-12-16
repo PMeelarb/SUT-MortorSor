@@ -44,12 +44,8 @@ function sectionLabel(group, context) {
     return `กลุ่ม ${group.section} | ${catalogMeetings(group)} | ปี ${context.academicYear} เทอม ${context.semester}`;
 }
 
-const CATALOG_STATUS = {
-    offered: ['catalog-badge is-real', 'เปิดสอนจริง'],
-    reference: ['catalog-badge is-sim', 'จำลอง'],
-    incomplete: ['catalog-badge is-warn', 'เวลาไม่ครบ'],
-    not_offered: ['catalog-badge', 'ไม่เปิดเทอมนี้'],
-    unpublished: ['catalog-badge', 'ไม่มีข้อมูลเวลา']
+const CATALOG_BADGE_CLASSES = {
+    VERIFIED_CURRENT: ' is-real', HISTORICAL_REFERENCE: ' is-sim', COURSE_ONLY: ' is-warn'
 };
 
 function renderCatalogCourse(course, context) {
@@ -65,10 +61,10 @@ function renderCatalogCourse(course, context) {
     const credits = document.createElement('span');
     credits.className = 'catalog-course-credits';
     credits.textContent = course.credits === null ? '(ไม่มีข้อมูลหน่วยกิต)' : `(${course.credits} หน่วยกิต)`;
-    const [badgeClass, badgeText] = CATALOG_STATUS[course.status] || CATALOG_STATUS.unpublished;
     const badge = document.createElement('span');
-    badge.className = badgeClass;
-    badge.textContent = badgeText;
+    badge.className = 'catalog-badge' + (CATALOG_BADGE_CLASSES[course.metadata?.dataStatus] || '');
+    badge.textContent = AcademicStatus.label(course.metadata);
+    if (course.metadata) badge.title = AcademicStatus.details(course.metadata).join(' · ');
     head.append(code, name, credits, badge);
     item.append(head);
 
@@ -77,7 +73,7 @@ function renderCatalogCourse(course, context) {
     if (!course.sections.length) {
         const none = document.createElement('span');
         none.className = 'catalog-none';
-        none.textContent = 'ไม่มีข้อมูลเวลาเรียนที่ตรวจสอบได้';
+        none.textContent = AcademicStatus.message(course.metadata);
         const keep = document.createElement('button');
         keep.type = 'button';
         keep.className = 'catalog-section is-interest';
@@ -94,7 +90,7 @@ function renderCatalogCourse(course, context) {
             chip.className = `catalog-section${group.reference ? ' is-sim' : ''}`;
             chip.textContent = sectionLabel(group, context);
             chip.disabled = !group.actionable;
-            if (group.reference) chip.title = `จำลอง — ยังไม่ยืนยันเวลาเปิดสอนปี ${context.academicYear}`;
+            if (group.reference) chip.title = AcademicStatus.message(group.metadata);
             chip.addEventListener('click', () => window.addCatalogSection(course, group, chip));
             sections.append(chip);
         }
@@ -108,10 +104,10 @@ function renderCatalogCourse(course, context) {
         }
     };
     render(CATALOG_SECTIONS_SHOWN);
-    if (course.sections.some(group => group.reference)) {
+    if (course.metadata?.references?.length) {
         const sim = document.createElement('div');
         sim.className = 'catalog-sim-note';
-        sim.textContent = `จำลอง — ยังไม่ยืนยันเวลาเปิดสอนปี ${context.academicYear}`;
+        sim.textContent = course.metadata.references.map(reference => AcademicStatus.message(reference)).join(' ');
         item.append(sections, sim);
     } else {
         item.append(sections);
@@ -128,7 +124,7 @@ window.setupCourseSearchBox = function(inputId, listId, courses, context) {
         const keyword = inputEl.value.toLowerCase().replace(/\s+/g, '');
         const matched = keyword ? courses.filter(course => course.courseCode.toLowerCase().includes(keyword)
             || String(course.courseName || '').toLowerCase().replace(/\s+/g, '').includes(keyword)) : courses;
-        if (!matched.length) return catalogMessage(listEl, 'ไม่พบรายวิชาที่ค้นหาในหมวดหมู่นี้');
+        if (!matched.length) return catalogMessage(listEl, AcademicStatus.catalogMiss({ dataStatus: 'COURSE_ONLY' }));
         listEl.replaceChildren(...matched.slice(0, CATALOG_PAGE).map(course => renderCatalogCourse(course, context)));
         if (matched.length > CATALOG_PAGE) {
             const more = document.createElement('div');
@@ -147,6 +143,11 @@ const catalogRequests = new Map();
 // 3. โหลดรายวิชาของเทอมที่วางแผน
 window.fetchAndSetupCourseCategories = async function() {
     const request = ++catalogRequest;
+    catalogState = null;
+    for (const [, inputId] of CATALOG_LISTS) {
+        const input = document.getElementById(inputId);
+        if (input) input.oninput = null;
+    }
     const context = window.getAIChatContext({ forSchedule: true });
     const source = window.getPlanSource?.() || { mode: 'simulate' };
     const lists = CATALOG_LISTS.map(([, , listId]) => document.getElementById(listId)).filter(Boolean);
@@ -154,7 +155,7 @@ window.fetchAndSetupCourseCategories = async function() {
         lists.forEach(listEl => catalogMessage(listEl, 'รอข้อมูลสาขาจากโปรไฟล์และปีการศึกษาที่จะจัดตาราง'));
         return;
     }
-    lists.forEach(listEl => catalogMessage(listEl, 'กำลังค้นรายวิชาและกลุ่มเรียนจาก Oracle…'));
+    lists.forEach(listEl => catalogMessage(listEl, 'กำลังค้นรายวิชาและกลุ่มเรียน…'));
     try {
         const query = new URLSearchParams();
         for (const [name, value] of Object.entries({ ...context, ...source })) {
@@ -162,19 +163,21 @@ window.fetchAndSetupCourseCategories = async function() {
         }
         const url = `${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/catalog/offerings?${query}`;
         if (!catalogRequests.has(url)) {
-            catalogRequests.set(url, fetch(url).then(async response => {
-                const result = await response.json();
-                if (!response.ok || result?.status !== 'success') throw new Error(result?.error || 'ค้นรายวิชาไม่สำเร็จ');
-                return result;
-            }).finally(() => catalogRequests.delete(url)));
+            catalogRequests.set(url, requestAcademic(url, 'catalog').finally(() => catalogRequests.delete(url)));
         }
         const result = await catalogRequests.get(url);
         if (request !== catalogRequest) return;
-        if (!result.program) {
-            lists.forEach(listEl => catalogMessage(listEl, result.outcome === 'ambiguous_program'
-                ? 'พบหลักสูตรหลายปีใน Oracle กรุณาระบุปีหลักสูตรผ่าน AI Advisor ก่อน' : 'ไม่พบหลักสูตรของสาขาในโปรไฟล์ใน Oracle'));
+        if (['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(result.metadata?.dataStatus)) {
+            window.setPlannerAcademicMetadata?.(result.metadata);
+            lists.forEach(listEl => catalogMessage(listEl, AcademicStatus.message(result.metadata, { scope: 'catalog' })));
             return;
         }
+        if (!result.program) {
+            lists.forEach(listEl => catalogMessage(listEl, result.outcome === 'ambiguous_program'
+                ? 'พบหลักสูตรหลายปี กรุณาระบุปีหลักสูตรผ่าน AI Advisor ก่อน' : 'ไม่พบหลักสูตรของสาขาในโปรไฟล์จากฐานข้อมูลที่ระบบตรวจสอบ'));
+            return;
+        }
+        if (result.term) window.setPlannerAcademicMetadata?.(result.metadata);
         // The catalog resolved the curriculum year; later adds validate against the same program.
         window.aiChatContext = { ...(window.aiChatContext || {}), faculty: context.faculty, major: context.major,
             curriculumYear: result.program.curriculumYear };
@@ -184,7 +187,9 @@ window.fetchAndSetupCourseCategories = async function() {
             window.setupCourseSearchBox(inputId, listId, result.courses.filter(course => course.category === category), active);
         }
     } catch (error) {
-        if (request === catalogRequest) lists.forEach(listEl => catalogMessage(listEl, `${error.message} กรุณาลองใหม่`));
+        if (request !== catalogRequest) return;
+        window.setPlannerAcademicMetadata?.(error.metadata || { dataStatus: 'UNKNOWN' });
+        lists.forEach(listEl => catalogMessage(listEl, error.message));
     }
 };
 
@@ -215,7 +220,8 @@ window.addInterestedCourse = async function(course, context) {
         window.showAppNotice(`วิชา ${code} มีอยู่ในตารางเทอมนี้แล้ว`);
         return;
     }
-    if (!await window.confirmAppAction(`เก็บ ${code} ${course.courseName} เป็นวิชาที่สนใจ?\nยังไม่มีเวลาเรียนที่ตรวจสอบได้ จึงไม่วางลงช่องเวลาในตาราง`)) return;
+    const status = AcademicStatus.message(course.metadata || { dataStatus: 'COURSE_ONLY' });
+    if (!await window.confirmAppAction(`เก็บ ${code} ${course.courseName} เป็นวิชาที่สนใจ?\n${status} จึงเก็บไว้ในรายการวิชาที่สนใจ`)) return;
     if (owner !== localStorage.getItem('sut_student_id') || snapshot !== JSON.stringify(window.getAIChatContext({ forSchedule: true }))
         || selectedCoursesData.some(row => (row.courseCode || row.code.split(' (G.')[0]).replace(/\s+/g, '') === code)) return;
     const id = `INTEREST_${code}`;
@@ -223,7 +229,7 @@ window.addInterestedCourse = async function(course, context) {
     selectedCoursesData.push({
         id, courseCode: code, code, section: '-', name: course.courseName, credits: course.credits,
         day: '-', start: 0, end: 0, no_time: true, interestOnly: true, dataType: 'interest',
-        academicYear: context.academicYear, verificationStatus: 'no_verified_time',
+        academicYear: context.academicYear, verificationStatus: 'no_verified_time', metadata: course.metadata,
         custom_mid_text: '-', custom_fin_text: '-'
     });
     scheduleCache[`${context.yearLevel}_${context.semester}`] = { ids: [...selectedCourseIds], data: selectedCoursesData.map(row => ({ ...row })) };

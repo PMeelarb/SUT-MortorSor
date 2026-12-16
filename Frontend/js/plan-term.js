@@ -5,6 +5,11 @@
     const STORAGE_KEY = 'mortorsor_plan_term';
     const state = { academicYear: null, mode: 'simulate', sourceAcademicYear: null, sourceSemester: null, terms: [], loaded: false };
     window.planTerm = state;
+    let catalogMetadata;
+    window.setPlannerAcademicMetadata = function(metadata) {
+        catalogMetadata = metadata;
+        renderSummary();
+    };
 
     const semesterNow = () => Number(document.getElementById('semester-text')?.textContent.match(/\d+/)?.[0])
         || Number(window.currentSemester) || null;
@@ -33,6 +38,7 @@
 
     function notify() {
         remember();
+        catalogMetadata = null;
         renderSummary();
         window.refreshPlanNotice?.();
         document.dispatchEvent(new CustomEvent('planterm:change', { detail: { ...window.getPlanSource(), academicYear: state.academicYear } }));
@@ -70,29 +76,20 @@
         if (sourceRow) sourceRow.hidden = state.mode !== 'simulate';
         if (!summary) return;
         const semester = semesterNow();
-        const lines = [];
-        if (!state.academicYear || !semester) {
-            lines.push(state.loaded ? 'เลือกปีการศึกษาที่ต้องการจัดตาราง' : 'กำลังโหลดปีการศึกษาจาก Oracle…');
-        } else {
-            lines.push(`จัดตารางสำหรับปีการศึกษา ${state.academicYear} เทอม ${semester}`);
-            if (state.loaded && !published(state.academicYear, semester)) lines.push(`⚠️ ปีการศึกษา ${state.academicYear} เทอม ${semester} ยังไม่มีตารางสอนจริงใน Oracle`);
-            if (state.mode === 'actual') {
-                lines.push('ใช้เฉพาะข้อมูลเปิดสอนจริง วิชาที่ไม่มีเวลาจะแสดงว่าไม่มีข้อมูล');
-            } else {
-                const sourceSemester = state.sourceSemester || semester;
-                const from = state.sourceAcademicYear
-                    ? `ปี ${state.sourceAcademicYear} เทอม ${sourceSemester}`
-                    : `ปีก่อนหน้าที่ใกล้ที่สุด เทอม ${sourceSemester}`;
-                lines.push(`ใช้ข้อมูลจริงก่อน วิชาที่ยังไม่มีเวลาใช้เวลาจาก${from} เฉพาะวิชาที่พบข้อมูลย้อนหลังจริง`);
-                if (sourceSemester !== semester) lines.push(`⚠️ ใช้เวลาจากต่างเทอม (เทอม ${sourceSemester}) ตารางสอนอาจต่างกันมาก`);
-                lines.push('ข้อมูลจำลอง ไม่ใช่กำหนดการเปิดสอนที่ยืนยันแล้ว และใช้ลงทะเบียนจริงไม่ได้');
-            }
+        const target = { targetAcademicYear: state.academicYear, targetSemester: semester };
+        const metadata = catalogMetadata || state.metadata;
+        const status = catalogMetadata?.targetDataStatus || metadata?.dataStatus;
+        const indexStatus = metadata?.coverageChecked && !published(state.academicYear, semester) ? 'NOT_FOUND' : 'UNKNOWN';
+        const line = document.createElement('div');
+        const canReport = (state.academicYear && semester) || ['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(status);
+        line.textContent = canReport
+            ? AcademicStatus.message({ ...metadata, ...target, dataStatus: !catalogMetadata && metadata?.coverageChecked ? indexStatus : status })
+            : state.loaded ? 'เลือกปีการศึกษาที่ต้องการจัดตาราง' : 'กำลังโหลดปีการศึกษา…';
+        if (!catalogMetadata && metadata?.coverageChecked && published(state.academicYear, semester)) {
+            line.textContent = 'พบกลุ่มเรียนในภาคเรียนเป้าหมาย กำลังตรวจสอบเวลาเรียนตามรายวิชา…';
         }
-        summary.replaceChildren(...lines.map(text => {
-            const line = document.createElement('div');
-            line.textContent = text;
-            return line;
-        }));
+        summary.replaceChildren(line);
+        if (metadata) summary.append(AcademicStatus.disclosure(metadata));
     }
 
     function renderControls() {
@@ -105,7 +102,7 @@
         const yearSelect = document.createElement('select');
         yearSelect.id = 'plan-academic-year';
         for (const year of targetYears) {
-            yearSelect.append(option(String(year), year > latest ? `${year} (ยังไม่มีข้อมูลในระบบ)` : String(year)));
+            yearSelect.append(option(String(year), year > latest ? `${year} (ยังไม่พบข้อมูลเปิดสอน)` : String(year)));
         }
         if (state.academicYear && !targetYears.includes(state.academicYear)) yearSelect.append(option(String(state.academicYear), String(state.academicYear)));
         yearSelect.value = state.academicYear ? String(state.academicYear) : '';
@@ -175,12 +172,10 @@
     async function loadTerms(profileReady) {
         const host = document.getElementById('plan-term-controls');
         try {
-            const response = await fetch(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/terms`);
-            const result = await response.json().catch(() => null);
-            if (!response.ok || result?.status !== 'success' || !Array.isArray(result.terms)) {
-                throw new Error(result?.error || 'โหลดปีการศึกษาจาก Oracle ไม่สำเร็จ');
-            }
+            const result = await requestAcademic(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/terms`);
+            if (!Array.isArray(result.terms)) throw new Error(AcademicStatus.message());
             if (!await profileReady) return;
+            state.metadata = result.metadata;
             state.terms = result.terms;
             state.loaded = true;
             const saved = recall();
@@ -196,7 +191,7 @@
                 const message = document.createElement('div');
                 message.className = 'plan-term-summary';
                 message.setAttribute('role', 'alert');
-                message.textContent = `${error.message} — ช่องค้นหารายวิชาจะยังไม่แสดงกลุ่มเรียน`;
+                message.textContent = error.message;
                 host.replaceChildren(message);
             }
         }
@@ -211,13 +206,16 @@
         const lines = [];
         const actions = [];
         if (simulated.length) {
-            const sources = [...new Set(simulated.map(row => `ปี ${row.sourceAcademicYear} เทอม ${row.sourceSemester}`))];
             const codes = new Set(simulated.map(row => row.courseCode || row.code.split(' (G.')[0]));
-            lines.push(`ตารางนี้มีวิชาจำลอง ${codes.size} วิชา ใช้เวลาอ้างอิงจาก ${sources.join(', ')} ยังไม่ใช่ตารางลงทะเบียนจริง`);
+            const historical = [...new Set(simulated.map(row => AcademicStatus.message({
+                ...row.metadata, dataStatus: 'HISTORICAL_REFERENCE',
+                sourceAcademicYear: row.sourceAcademicYear, sourceSemester: row.sourceSemester
+            })))];
+            lines.push(...historical);
             const targetYear = Number(simulated[0].academicYear);
             const semester = semesterNow();
             if (state.loaded && published(targetYear, semester)) {
-                lines.push(`ปีการศึกษา ${targetYear} เทอม ${semester} มีตารางสอนจริงใน Oracle แล้ว ควรลบวิชาจำลองแล้วจัดใหม่จากข้อมูลจริง`);
+                lines.push('ระบบพบกลุ่มเรียนในเทอมเป้าหมายแล้ว ตรวจสอบเวลาเรียนได้จากรายการรายวิชา');
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'plan-notice-button';

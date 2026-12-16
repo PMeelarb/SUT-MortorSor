@@ -124,4 +124,4 @@ function profileAccessMessage(status, english = false) {
     return (messages[status] || ['เข้าสู่ระบบเพื่อให้แชตใช้ข้อมูลโปรไฟล์และค้นแผนการเรียนของคุณจาก Oracle ครับ', 'Sign in to use your profile and find your study plan in Oracle.'])[english ? 1 : 0];
 }
 
-module.exports = { createAdvisorProfileReader, profileWelcome, profileAccessMessage };
+module.exports = { createAdvisorProfileReader, profileWelcome, profileAccessMessage, validateSupabaseConfig };

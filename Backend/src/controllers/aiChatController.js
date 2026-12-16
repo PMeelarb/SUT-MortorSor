@@ -1,4 +1,5 @@
-const { AdvisorError } = require('../services/academicData');
+const { AdvisorError, academicMetadata } = require('../services/academicData');
+const { academicSourceMetadata } = require('../config/academicSource');
 const { profileWelcome, profileAccessMessage } = require('../services/advisorProfile');
 const { randomUUID } = require('node:crypto');
 
@@ -10,16 +11,20 @@ function sendAdvisorError(res, error) {
         if (error.code === 'SCHEMA_UNVERIFIED') {
             console.warn('[ai-advisor] SCHEMA_UNVERIFIED', error.message);
             return res.status(503).json({
-                status: 'error', code: error.code, error: 'ตอนนี้ยังยืนยันข้อมูลการเรียนจากแหล่งข้อมูลของมหาวิทยาลัยไม่ได้ กรุณาลองใหม่ภายหลัง'
+                metadata: academicMetadata(academicSourceMetadata()), status: 'error', code: error.code, error: 'ตอนนี้ยังยืนยันข้อมูลการเรียนจากแหล่งข้อมูลของมหาวิทยาลัยไม่ได้ กรุณาลองใหม่ภายหลัง'
             });
         }
-        return res.status(error.status).json({ status: 'error', code: error.code, error: error.message });
+        const metadata = error.code === 'SOURCE_UNAVAILABLE'
+            ? academicMetadata(academicSourceMetadata(), {}, { unavailable: true }) : undefined;
+        return res.status(error.status).json({ status: 'error', code: error.code, error: error.message,
+            ...(metadata ? { metadata } : {}) });
     }
     // Driver errors can contain SQL, credentials, and request payloads.
-    const reason = /^(?:ORA|NJS|DPI)-\d+$/.test(error?.code) ? error.code : 'unknown';
+    // Oracle driver codes, or a PostgreSQL SQLSTATE from the Supabase mirror.
+    const reason = /^(?:(?:ORA|NJS|DPI)-\d+|[0-9A-Z]{5})$/.test(error?.code) ? error.code : 'unknown';
     console.warn('[ai-advisor] RETRIEVAL_FAILED', reason);
     return res.status(503).json({
-        status: 'error', code: 'RETRIEVAL_FAILED',
+        status: 'error', code: 'RETRIEVAL_FAILED', metadata: academicMetadata(academicSourceMetadata()),
         error: 'ค้นข้อมูลการเรียนไม่สำเร็จ กรุณาลองใหม่ภายหลัง'
     });
 }

@@ -99,6 +99,11 @@ function mockDatabase(options = {}) {
             ] };
             if (sql.includes('FROM EXP_CLASS c')) return { rows: options.timetableRows ?? [] };
             if (sql.trim().startsWith('SELECT COURSECODE, COURSENAME, COURSEUNIT')) {
+                if (sql.includes('AS COURSEID, COURSENAMEENG')) return { rows: [
+                    { COURSEID: 1001, COURSECODE: 'TEST1001', COURSENAME: 'รายวิชาจำลอง', COURSENAMEENG: 'Fixture Course', COURSEUNIT: '2.5(2-1-4)' },
+                    { COURSEID: 1002, COURSECODE: 'TEST1002', COURSENAME: 'หน่วยกิตไม่ครบ', COURSEUNIT: null },
+                    { COURSEID: 1003, COURSECODE: 'TEST1003', COURSENAME: 'วิชาศูนย์หน่วยกิต', COURSEUNIT: 0 }
+                ] };
                 return { rows: options.catalogCourseRows ?? [{ COURSECODE: 'TEST1001', COURSENAME: 'รายวิชาจำลอง', COURSEUNIT: '2.5' }] };
             }
             if (sql.includes(`JOIN "${owner}"."EXP_CLASS"`)) {
