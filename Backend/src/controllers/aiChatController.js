@@ -2,6 +2,7 @@ const { AdvisorError, academicMetadata } = require('../services/academicData');
 const { academicSourceMetadata } = require('../config/academicSource');
 const { profileWelcome, profileAccessMessage } = require('../services/advisorProfile');
 const { randomUUID } = require('node:crypto');
+const { cleanTitle, validThreadId } = require('../services/chatHistory');
 
 const CONVERSATION_TTL = 30 * 60 * 1000;
 const MAX_CONVERSATIONS = 500;
@@ -29,14 +30,47 @@ function sendAdvisorError(res, error) {
     });
 }
 
-function createAIChatController(advisor, readProfile = async () => ({ status: 'sign_in_required' })) {
+// Saves one question and reply to a chat topic. A failed save never hides the AI answer:
+// the reply goes out with history.saved = false and the page says the save failed.
+async function saveExchange(history, authorization, { threadId, title, question, answer }) {
+    let id = threadId;
+    let created;
+    try {
+        const context = answer.conversationContext || answer.context;
+        if (!id) {
+            created = await history.createThread(authorization, { title: await title, context });
+            id = created.id;
+        }
+        await history.appendExchange(authorization, id, { question, answer, context });
+        return { saved: true, threadId: id, ...(created ? { title: created.title, created: true } : {}) };
+    } catch (error) {
+        console.warn('[ai-history] SAVE_FAILED', typeof error?.code === 'string' ? error.code : 'unknown');
+        return { saved: false, threadId: id || null, code: error?.code === 'THREAD_NOT_FOUND' ? error.code : 'HISTORY_UNAVAILABLE',
+            ...(created ? { title: created.title, created: true } : {}) };
+    }
+}
+
+function createAIChatController(advisor, readProfile = async () => ({ status: 'sign_in_required' }), options = {}) {
+    const { history, titleFor } = options;
     const conversations = new Map();
     const handle = method => async (req, res) => {
         try {
             if (method !== 'chat') return res.json(await advisor[method](req.body));
             const authorization = req.headers?.authorization;
+            const threadId = req.body?.threadId;
+            if (threadId !== undefined && !validThreadId(threadId)) {
+                return res.status(400).json({ status: 'error', code: 'INVALID_THREAD', error: 'รหัสหัวข้อแชตไม่ถูกต้อง' });
+            }
             const identity = await readProfile(authorization);
             res.set?.('Cache-Control', 'no-store');
+            // History is kept only for verified students who ask for it.
+            const saving = Boolean(history) && req.body?.saveHistory === true && identity.status === 'verified';
+            const question = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+            // Name a new topic while the answer is being prepared. No AI title: use the question.
+            const title = saving && !threadId
+                ? Promise.resolve().then(() => titleFor ? titleFor(question) : '').catch(() => '')
+                    .then(value => cleanTitle(value) || cleanTitle(question))
+                : null;
             const requestedId = req.body?.conversationId;
             const tracked = req.body?.trackConversation === true;
             const owner = identity.status === 'verified' ? identity.userId : (!authorization ? null : undefined);
@@ -54,7 +88,10 @@ function createAIChatController(advisor, readProfile = async () => ({ status: 's
                 conversationId = session ? requestedId : randomUUID();
                 conversations.set(conversationId, { owner, state: conversationState, expiresAt: Date.now() + CONVERSATION_TTL });
             }
-            res.json({ ...answer, profileStatus: identity.status, ...(tracked ? { conversationId: conversationId || null } : {}) });
+            const saved = saving && typeof answer.reply === 'string' && answer.reply.trim()
+                ? await saveExchange(history, authorization, { threadId, title, question, answer }) : null;
+            res.json({ ...answer, profileStatus: identity.status, ...(tracked ? { conversationId: conversationId || null } : {}),
+                ...(saved ? { history: saved } : {}) });
         } catch (error) {
             sendAdvisorError(res, error);
         }

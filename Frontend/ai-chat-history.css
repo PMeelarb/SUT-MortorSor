@@ -1,0 +1,138 @@
+/* AI chat topics: header buttons, topic list (left column when expanded, drop-down when small). */
+.advisor-header-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.advisor-header-button {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 9px;
+    background: #f4eeea;
+    color: #6b5044;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease;
+}
+.advisor-header-button:hover,
+.advisor-header-button[aria-expanded="true"] { background: var(--sut-peach); color: var(--sut-ember); }
+
+.ai-thread-panel {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding: 10px;
+    background: var(--sut-surface);
+}
+.ai-thread-new {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px;
+    border: 1px dashed var(--sut-line);
+    border-radius: 10px;
+    background: var(--sut-paper);
+    color: var(--sut-ember);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.ai-thread-new:hover { background: var(--sut-peach); }
+.ai-thread-status { margin: 0; color: var(--sut-muted); font-size: 12px; }
+.ai-thread-status:empty { display: none; }
+.ai-thread-list {
+    display: grid;
+    /* One column no wider than the panel, so long titles end in "…" and the delete button stays visible. */
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 2px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+.ai-thread-item { display: flex; align-items: center; gap: 2px; border-radius: 9px; }
+.ai-thread-item[aria-current="true"] { background: var(--sut-peach); }
+.ai-thread-open {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.ai-thread-item:not([aria-current="true"]) .ai-thread-open:hover { background: #f4eeea; }
+.ai-thread-item[aria-current="true"] .ai-thread-open { color: var(--sut-ember); font-weight: 600; }
+.ai-thread-delete {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--sut-muted);
+    cursor: pointer;
+}
+.ai-thread-delete:hover { background: #fde8e1; color: var(--sut-ember); }
+.advisor-history-note { margin: 6px 0 0; color: var(--sut-muted); font-size: 12px; }
+
+/* Small chat box: the list drops down under the header. top is set from the header height. */
+.ai-chat-section.history-open:not(.expanded) > .ai-thread-panel {
+    display: flex;
+    position: absolute;
+    z-index: 50;
+    left: 8px;
+    right: 8px;
+    max-height: min(65%, 380px);
+    border: 1px solid var(--sut-line);
+    border-radius: 12px;
+    box-shadow: var(--sut-shadow);
+}
+
+/* Expanded chat: topics on the left, chat on the right. */
+.ai-chat-section.expanded {
+    display: grid;
+    grid-template-columns: minmax(180px, 250px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.ai-chat-section.expanded > .advisor-header { grid-column: 1 / -1; }
+.ai-chat-section.expanded > .ai-thread-panel {
+    display: flex;
+    grid-column: 1;
+    grid-row: 2 / 4;
+    border-right: 1px solid var(--sut-line);
+}
+.ai-chat-section.expanded > #ai-chat-history { grid-column: 2; grid-row: 2; }
+.ai-chat-section.expanded > .advisor-input { grid-column: 2; grid-row: 3; }
+.ai-chat-section.expanded #btn-ai-history { display: none; }
+
+/* Narrow screens: one column even when expanded; the list drops down again. */
+@media (max-width: 600px) {
+    .ai-chat-section.expanded { grid-template-columns: minmax(0, 1fr); }
+    .ai-chat-section.expanded > #ai-chat-history,
+    .ai-chat-section.expanded > .advisor-input { grid-column: 1; }
+    .ai-chat-section.expanded > .ai-thread-panel { display: none; }
+    .ai-chat-section.expanded.history-open > .ai-thread-panel {
+        display: flex;
+        position: absolute;
+        z-index: 50;
+        left: 8px;
+        right: 8px;
+        max-height: min(65%, 380px);
+        border: 1px solid var(--sut-line);
+        border-radius: 12px;
+        box-shadow: var(--sut-shadow);
+    }
+    .ai-chat-section.expanded #btn-ai-history { display: grid; }
+}

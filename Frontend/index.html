@@ -53,6 +53,7 @@
     <link rel="stylesheet" href="interface.css">
     <link rel="stylesheet" href="notifications.css">
     <link rel="stylesheet" href="grade-calculator.css">
+    <link rel="stylesheet" href="ai-chat-history.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body class="app-shell" inert>
@@ -116,10 +117,27 @@
                 <span class="advisor-icon"><i class="fa-solid fa-robot" aria-hidden="true"></i></span>
                 <div><strong>SUT AI Advisor</strong><small>ผู้ช่วยวางแผนการเรียน</small></div>
             </div>
-            <button type="button" onclick="window.toggleChatExpand()" id="btn-expand-chat" aria-label="ขยายหรือย่อหน้าต่างแชต" aria-expanded="false" title="ขยายหรือย่อหน้าต่างแชต">
-                <i class="fa-solid fa-expand"></i>
-            </button>
+            <div class="advisor-header-actions">
+                <button type="button" id="btn-ai-history" class="advisor-header-button" aria-label="ประวัติแชต" title="ประวัติแชต" aria-expanded="false" aria-controls="ai-thread-panel">
+                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                </button>
+                <button type="button" id="btn-ai-new-chat" class="advisor-header-button" aria-label="เริ่มแชตใหม่" title="เริ่มแชตใหม่">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                </button>
+                <button type="button" onclick="window.toggleChatExpand()" id="btn-expand-chat" aria-label="ขยายหรือย่อหน้าต่างแชต" aria-expanded="false" title="ขยายหรือย่อหน้าต่างแชต">
+                    <i class="fa-solid fa-expand"></i>
+                </button>
+            </div>
         </div>
+
+        <!-- หัวข้อแชตที่บันทึกไว้: แถบซ้ายตอนขยาย, รายการเลื่อนลงตอนกล่องเล็ก -->
+        <nav id="ai-thread-panel" class="ai-thread-panel" aria-label="ประวัติแชต">
+            <button type="button" id="ai-thread-new" class="ai-thread-new">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i> แชตใหม่
+            </button>
+            <p id="ai-thread-status" class="ai-thread-status" role="status"></p>
+            <ul id="ai-thread-list" class="ai-thread-list"></ul>
+        </nav>
         
         <!-- พื้นที่แสดงแชท (ใส่ ID ai-chat-history) -->
         <div id="ai-chat-history" role="log" aria-label="บทสนทนากับ AI Advisor">
@@ -726,6 +744,7 @@
     <script src="js/timetable.js"></script>
     <script src="js/auto-recommend.js"></script>
     <script src="js/ai-chat.js"></script>
+    <script src="js/ai-chat-history.js"></script>
     <script src="js/ai-schedule.js"></script>
     <script src="js/course-cart.js"></script>
     <script src="js/schedule-storage.js"></script>

@@ -38,7 +38,7 @@ async function requestAcademic(url, scope) {
     return result;
 }
 
-async function requestAIEndpoint(path, payload, token) {
+async function requestAIEndpoint(path, payload, token, method = payload === undefined ? 'GET' : 'POST') {
     let response;
     try {
         const url = new URL(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}${path}`);
@@ -47,7 +47,7 @@ async function requestAIEndpoint(path, payload, token) {
             throw new Error('Advisor authentication requires HTTPS');
         }
         response = await fetch(url.href, {
-            method: payload === undefined ? 'GET' : 'POST',
+            method,
             headers: {
                 ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
                 ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -75,6 +75,10 @@ async function requestAIEndpoint(path, payload, token) {
 window.requestAIChat = async payload => requestAIEndpoint('/api/aichat', payload, await getAdvisorAccessToken());
 window.requestAIProfile = async () => requestAIEndpoint('/api/ai/profile', undefined, await getAdvisorAccessToken());
 window.validateAICourses = payload => requestAIEndpoint('/api/ai/courses/validate', payload);
+// Saved chat topics need a signed-in student; without a token the Backend answers 401.
+window.requestAIThreads = async () => requestAIEndpoint('/api/ai/threads', undefined, await getAdvisorAccessToken());
+window.requestAIThread = async id => requestAIEndpoint(`/api/ai/threads/${encodeURIComponent(id)}`, undefined, await getAdvisorAccessToken());
+window.deleteAIThread = async id => requestAIEndpoint(`/api/ai/threads/${encodeURIComponent(id)}`, undefined, await getAdvisorAccessToken(), 'DELETE');
 
 // 2. ฟังก์ชันดึงข้อมูลวิชาหลัก (แยกระบบป้องกันบั๊กชนกัน)
 // ==========================================

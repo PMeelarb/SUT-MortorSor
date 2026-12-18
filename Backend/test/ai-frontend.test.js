@@ -928,3 +928,93 @@ test('friend import never inserts hardcoded courses or invented times; missing s
     assert.equal(vm.runInContext("getSection({ COURSECODE: 'X' })", utils), '');
     assert.equal(vm.runInContext('getSection({ SECTION: 3 })', utils), '3');
 });
+
+const allText = node => [node.textContent, ...(node.children || []).map(allText)].join(' ');
+const THREAD = '50500000-0000-4000-a000-000000000001';
+
+test('chat history: signed-in sends save the chat, join the returned topic, and a deleted topic restarts', async () => {
+    const { sandbox, elements } = browser();
+    sandbox.verifiedStudentSession = { userId: 'fixture-user' };
+    const payloads = [];
+    const saved = [];
+    sandbox.onAIThreadSaved = value => saved.push(value);
+    let history = { saved: true, threadId: THREAD, title: 'แผนปี 2', created: true };
+    sandbox.requestAIChat = async request => {
+        payloads.push(request);
+        return { reply: 'คำตอบ', context: { ...context }, history };
+    };
+    elements.get('ai-msg-input').value = 'คำถามแรก';
+    await sandbox.sendAIMessage();
+    assert.equal(payloads[0].saveHistory, true);
+    assert.equal(payloads[0].threadId, undefined);
+    assert.equal(sandbox.getAIThreadId(), THREAD);
+    assert.equal(saved[0].title, 'แผนปี 2');
+
+    history = { saved: false, threadId: THREAD, code: 'THREAD_NOT_FOUND' };
+    elements.get('ai-msg-input').value = 'คำถามที่สอง';
+    await sandbox.sendAIMessage();
+    assert.equal(payloads[1].threadId, THREAD);
+    assert.match(allText(elements.get('ai-chat-history').children.at(-1)), /หัวข้อนี้ถูกลบไปแล้ว/);
+    assert.equal(sandbox.getAIThreadId(), null);
+
+    history = undefined;
+    sandbox.verifiedStudentSession = null;
+    elements.get('ai-msg-input').value = 'ไม่ได้ล็อกอิน';
+    await sandbox.sendAIMessage();
+    assert.equal(payloads[2].saveHistory, false);
+    assert.equal(payloads[2].threadId, undefined);
+});
+
+test('chat history: an opened topic shows text and cards read-only and continues with its context', async () => {
+    const { sandbox, elements } = browser();
+    sandbox.verifiedStudentSession = { userId: 'fixture-user' };
+    const opened = sandbox.openAIThread({
+        thread: { id: THREAD, title: 'แผน', context: { faculty: context.faculty, yearLevel: 2 } },
+        messages: [
+            { role: 'user', content: 'ฉันชื่ออะไร' },
+            { role: 'assistant', content: 'คุณชื่อ Fixture', details: { outcome: 'personal_profile' } },
+            { role: 'user', content: 'ปี 2 เทอม 2 เรียนอะไร' },
+            { role: 'assistant', content: '<b>มีวิชาดังนี้</b>', details: { outcome: 'grounded', academicDetails: { cards: [{ code: 'TEST1001', name: 'Fixture', credits: 3 }] },
+                sources: [{ id: 'oracle-plan', label: 'แผนการเรียน' }] } },
+            { role: 'assistant', content: 'ยาวเกิน', details: { omitted: true } }
+        ]
+    });
+    assert.equal(opened, true);
+    const bubbles = elements.get('ai-chat-history').children;
+    assert.equal(bubbles.length, 5);
+    const text = allText(elements.get('ai-chat-history'));
+    assert.match(text, /<b>มีวิชาดังนี้<\/b>/, 'saved replies stay plain text');
+    assert.match(text, /TEST1001 Fixture/);
+    assert.match(text, /แผนการเรียน/);
+    assert.match(text, /ยาวเกินกว่าจะเก็บไว้/);
+    assert.doesNotMatch(text, /จัดลงตาราง|เพิ่มวิชาเหล่านี้/, 'no schedule buttons on old replies');
+    assert.deepEqual(sandbox.chatHistoryContext.map(item => item.content), ['ปี 2 เทอม 2 เรียนอะไร', '<b>มีวิชาดังนี้</b>', 'ยาวเกิน']);
+
+    let payload;
+    sandbox.requestAIChat = async request => { payload = request; return { reply: 'ต่อ', context: { ...context } }; };
+    elements.get('ai-msg-input').value = 'แล้วเทอม 3 ล่ะ';
+    await sandbox.sendAIMessage();
+    assert.equal(payload.threadId, THREAD);
+    assert.equal(payload.context.yearLevel, 2);
+    assert.equal(payload.history.length, 3);
+
+    assert.equal(sandbox.startNewAIChat(), true);
+    assert.equal(sandbox.getAIThreadId(), null);
+    assert.equal(elements.get('ai-chat-history').children.length, 0);
+    assert.equal(sandbox.chatHistoryContext.length, 0);
+});
+
+test('chat history: a topic cannot be opened or replaced while a reply is pending', async () => {
+    const { sandbox, elements } = browser();
+    let finish;
+    sandbox.requestAIChat = () => new Promise(resolve => { finish = resolve; });
+    elements.get('ai-msg-input').value = 'รอคำตอบ';
+    const pending = sandbox.sendAIMessage();
+    await Promise.resolve();
+    assert.equal(sandbox.isAIChatBusy(), true);
+    assert.equal(sandbox.startNewAIChat(), false);
+    assert.equal(sandbox.openAIThread({ thread: { id: THREAD, title: 'x', context: {} }, messages: [] }), false);
+    finish({ reply: 'เสร็จ', context: { ...context } });
+    await pending;
+    assert.equal(sandbox.isAIChatBusy(), false);
+});
