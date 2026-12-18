@@ -27,11 +27,10 @@
 
 .grade-term, .grade-metrics {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
 }
 
-.grade-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grade-metrics > div {
     padding: 10px 12px;
     border: 1px solid var(--sut-line);
@@ -40,7 +39,7 @@
     font-size: .84rem;
 }
 
-.grade-metrics > div:nth-child(n+3) { background: var(--sut-peach); }
+.grade-metrics > div { background: var(--sut-peach); }
 .grade-metrics strong { display: block; color: var(--sut-ember); font-size: clamp(1rem, 2vw, 1.65rem); }
 
 .grade-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
@@ -95,8 +94,6 @@
 .grade-table .grade-mobile-label { display: none; }
 
 @media (max-width: 760px) {
-    .grade-term { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grade-term > :last-child { grid-column: 1 / -1; }
     #grade-calculator :is(input, select) { font-size: 16px; }
 }
 

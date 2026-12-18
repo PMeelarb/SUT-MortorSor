@@ -5,7 +5,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const page = get('calculator');
     const academicYear = get('academic-year');
     const semester = get('semester');
-    const admissionYear = get('admission-year');
     const loadButton = get('load');
     const saveButton = get('save');
     const results = get('results');
@@ -18,6 +17,14 @@ document.addEventListener('DOMContentLoaded', () => {
     let searchVersion = 0;
     let account = null;
     let accountVersion = 0;
+    // Saved value first; otherwise from the student ID prefix (B67 → 2567). Decides how retakes count.
+    let savedAdmissionYear = null;
+    const admissionYear = () => {
+        if (savedAdmissionYear) return savedAdmissionYear;
+        const id = verifiedStudentSession?.reportedStudentId ?? verifiedStudentSession?.studentId ?? '';
+        const prefix = /^[A-Z](\d{2})/i.exec(id);
+        return prefix ? 2500 + Number(prefix[1]) : null;
+    };
 
     const validYear = input => input.value !== '' && input.validity.valid;
     const term = () => ({ academicYear: validYear(academicYear) ? academicYear.valueAsNumber : NaN, semester: Number(semester.value) });
@@ -53,23 +60,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderSummary() {
         const selected = term();
-        const year = validYear(admissionYear) ? admissionYear.valueAsNumber : null;
-        const actual = GradeCalculator.calculate(entries, selected, year);
-        const projected = GradeCalculator.calculate(entries, selected, year, true);
-        get('semester-actual').textContent = actual.semester.display;
-        get('cumulative-actual').textContent = actual.cumulative.display;
-        get('semester-predicted').textContent = projected.semesterUsesPrediction ? projected.semester.display : 'ยังไม่มีข้อมูล';
-        get('cumulative-predicted').textContent = projected.usesPrediction ? projected.cumulative.display : 'ยังไม่มีข้อมูล';
+        const projected = GradeCalculator.calculate(entries, selected, admissionYear(), true);
+        get('semester-predicted').textContent = projected.semester.display;
+        get('cumulative-predicted').textContent = projected.cumulative.display;
         get('scope').textContent = validYear(academicYear)
-            ? `GPAX รวมข้อมูลถึงเทอม ${selected.semester}/${selected.academicYear} · มีเกรดจริงที่บันทึกในรายการ ${actual.terms} ภาคเรียน`
+            ? `GPAX รวมข้อมูลถึงเทอม ${selected.semester}/${selected.academicYear} · มีเกรดในรายการ ${projected.terms} ภาคเรียน`
             : 'ระบุปีการศึกษาและภาคเรียนที่ต้องการคำนวณ';
-        get('policy').textContent = year >= 2566
-            ? 'ข้อบังคับ พ.ศ. 2566 · ใช้เกรดที่ดีที่สุดสำหรับวิชาเรียนซ้ำในการคำนวณ GPAX'
-            : year >= 2546
-                ? `ข้อบังคับ พ.ศ. ${year >= 2561 ? '2561' : '2546'} · ใช้ผลครั้งสุดท้ายสำหรับการเรียนซ้ำที่เข้าเงื่อนไข`
-                : 'ปีที่เข้าศึกษาใช้เลือกว่า GPAX จะนับผลการเรียนซ้ำอย่างไร';
-        const warnings = new Set([...actual.warnings, ...projected.warnings]);
-        get('warnings').replaceChildren(...[...warnings].map(key => make('li', messages[key])));
+        // No admission year field any more, so the "enter admission year" hint cannot be acted on.
+        const warnings = projected.warnings.filter(key => key !== 'admissionYear');
+        get('warnings').replaceChildren(...warnings.map(key => make('li', messages[key])));
     }
 
     function labeledCell(label, content) {
@@ -85,13 +84,15 @@ document.addEventListener('DOMContentLoaded', () => {
         return cell;
     }
 
-    function gradeSelect(entry, key, label) {
+    // One grade per course. Show the grade the calculation uses; a change becomes the predicted grade.
+    function gradeSelect(entry) {
         const select = make('select');
-        select.setAttribute('aria-label', `${label} ${formatCode(entry.courseCode)}`);
+        select.setAttribute('aria-label', `เกรดคาดการณ์ ${formatCode(entry.courseCode)}`);
         select.append(new Option('ยังไม่เลือก', ''), ...GradeCalculator.grades.map(grade => new Option(grade, grade)));
-        select.value = entry[key] || '';
+        select.value = GradeCalculator.effectiveGrade(entry) || '';
         select.addEventListener('change', () => {
-            entry[key] = select.value || null;
+            entry.predictedGrade = select.value || null;
+            entry.actualGrade = null;
             markChanged();
             renderSummary();
         });
@@ -142,8 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
             row.append(
                 labeledCell('', [make('strong', formatCode(entry.courseCode)), make('div', entry.courseName), source]),
                 labeledCell('หน่วยกิต', creditsControl(entry)),
-                labeledCell('เกรดจริง', [gradeSelect(entry, 'actualGrade', 'เกรดจริง')]),
-                labeledCell('เกรดคาดการณ์', [gradeSelect(entry, 'predictedGrade', 'เกรดคาดการณ์')]),
+                labeledCell('เกรดคาดการณ์', [gradeSelect(entry)]),
                 labeledCell('', [remove])
             );
             return row;
@@ -280,7 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const response = await fetch(url.href, {
                 method: save ? 'PUT' : 'GET',
                 headers: { Authorization: `Bearer ${session.access_token}`, ...(save ? { 'Content-Type': 'application/json' } : {}) },
-                ...(save ? { body: JSON.stringify({ revision, admissionYear: admissionYear.valueAsNumber || null, entries }) } : {}),
+                ...(save ? { body: JSON.stringify({ revision, admissionYear: admissionYear(), entries }) } : {}),
                 cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000)
             });
             const result = await response.json().catch(() => null);
@@ -290,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
             dirty = false;
             if (!save) {
                 entries = result.entries;
-                admissionYear.value = result.admissionYear ?? '';
+                savedAdmissionYear = result.admissionYear ?? null;
                 if (!entries.some(entry => sameTerm(entry, term())) && entries.length) {
                     const latest = entries.at(-1);
                     academicYear.value = latest.academicYear;
@@ -308,10 +308,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     academicYear.addEventListener('input', changeTerm);
     semester.addEventListener('change', changeTerm);
-    admissionYear.addEventListener('input', () => {
-        markChanged();
-        renderSummary();
-    });
     loadButton.addEventListener('click', () => store(false));
     saveButton.addEventListener('click', () => store(true));
     get('menu').addEventListener('click', () => {
@@ -329,7 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
         entries = [];
         revision = 0;
         dirty = false;
-        admissionYear.value = '';
+        savedAdmissionYear = null;
         academicYear.value = '';
         semester.value = '1';
         get('query').value = '';

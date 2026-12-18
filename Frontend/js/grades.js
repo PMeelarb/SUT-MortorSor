@@ -15,6 +15,10 @@ const GradeCalculator = (() => {
         return match ? Number(match[1]) * 1000 + Number((match[2] || '').padEnd(3, '0')) : null;
     }
 
+    // Predicted grade fills a blank or pending actual grade; a final actual grade wins.
+    const effectiveGrade = entry => !entry.actualGrade || pending.has(entry.actualGrade)
+        ? entry.predictedGrade || entry.actualGrade : entry.actualGrade;
+
     function addCourse(entries, term, course) {
         if (entries.some(entry => termOrder(entry) === termOrder(term) && sameCourse(entry, course))) return null;
         return [...entries, { ...term, ...course, manualCredits: null, actualGrade: null, predictedGrade: null }];
@@ -41,8 +45,7 @@ const GradeCalculator = (() => {
         const attempts = entries.filter(entry => termOrder(entry) <= termOrder(term))
             .map(entry => ({
                 ...entry,
-                grade: predicted && (!entry.actualGrade || pending.has(entry.actualGrade))
-                    ? entry.predictedGrade || entry.actualGrade : entry.actualGrade,
+                grade: predicted ? effectiveGrade(entry) : entry.actualGrade,
                 units: creditUnits(entry.catalogCredits ?? entry.manualCredits)
             }))
             .sort((first, second) => termOrder(first) - termOrder(second));
@@ -101,7 +104,7 @@ const GradeCalculator = (() => {
         };
     }
 
-    return { grades, creditUnits, addCourse, calculate };
+    return { grades, creditUnits, addCourse, calculate, effectiveGrade };
 })();
 
 if (typeof module !== 'undefined') module.exports = GradeCalculator;

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const express = require('express');
-const { calculate, addCourse } = require('../../Frontend/js/grades');
+const { calculate, addCourse, effectiveGrade } = require('../../Frontend/js/grades');
 const { createGradeStorage, createGradeHandlers, validateSnapshot } = require('../src/services/gradeStorage');
 
 const first = { academicYear: 2569, semester: 1 };
@@ -38,6 +38,22 @@ test('changing a selected grade recalculates both averages from the new value', 
     const result = calculate(entries, first, 2566);
     assert.equal(result.semester.value, 4);
     assert.equal(result.cumulative.value, 4);
+});
+
+test('the single grade column shows the grade the projected average uses', () => {
+    // Old saves may hold an actual grade; new edits store a predicted grade only.
+    assert.equal(effectiveGrade(attempt('A')), 'A');
+    assert.equal(effectiveGrade(attempt(null, { predictedGrade: 'B' })), 'B');
+    assert.equal(effectiveGrade(attempt('I', { predictedGrade: 'C' })), 'C');
+    assert.equal(effectiveGrade(attempt('I')), 'I');
+    assert.equal(effectiveGrade(attempt('A', { predictedGrade: 'F' })), 'A');
+    assert.equal(effectiveGrade(attempt(null)), null);
+    const entries = [attempt('A'), attempt(null, { courseId: '102', courseCode: 'TEST102', predictedGrade: 'C' })];
+    for (const entry of entries) {
+        const shown = calculate([{ ...entry, actualGrade: null, predictedGrade: effectiveGrade(entry) }], first, 2567, true);
+        assert.deepEqual(shown.semester, calculate([entry], first, 2567, true).semester);
+    }
+    assert.deepEqual(calculate(entries, first, 2567, true).semester, { credits: 6, value: 3, display: '3.00' });
 });
 
 test('adds a catalog course, rejects duplicate IDs or codes in the same term and allows retakes across terms', () => {

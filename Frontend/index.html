@@ -359,24 +359,18 @@
                               <option value="3">เทอม 3</option>
                           </select>
                       </label>
-                      <label for="grade-admission-year">ปีที่เข้าศึกษา (พ.ศ.)
-                          <input id="grade-admission-year" type="number" min="2400" max="3000" step="1" placeholder="เช่น 2566 สำหรับ B66" aria-describedby="grade-policy">
-                      </label>
                   </div>
-                  <p id="grade-policy" class="grade-note"></p>
                   <div id="grade-saved-terms" class="grade-term-links" aria-label="ภาคเรียนที่มีรายวิชา"></div>
               </section>
 
               <section class="grade-panel" aria-labelledby="grade-summary-title">
                   <h3 id="grade-summary-title">ผลการคำนวณ</h3>
                   <div class="grade-metrics" aria-live="polite">
-                      <div><span>GPA ภาคเรียน · เกรดจริง</span><strong id="grade-semester-actual">ยังไม่มีข้อมูล</strong></div>
-                      <div><span>GPAX สะสม · เกรดจริง</span><strong id="grade-cumulative-actual">ยังไม่มีข้อมูล</strong></div>
                       <div><span>GPA ภาคเรียน · คาดการณ์</span><strong id="grade-semester-predicted">ยังไม่มีข้อมูล</strong></div>
                       <div><span>GPAX สะสม · คาดการณ์</span><strong id="grade-cumulative-predicted">ยังไม่มีข้อมูล</strong></div>
                   </div>
                   <p id="grade-scope" class="grade-note"></p>
-                  <p class="grade-note">ผลประมาณการใช้ข้อมูลที่คุณกรอกและตัดทศนิยมหลังตำแหน่งที่สอง โหมดคาดการณ์ใช้แทนเกรดที่ยังว่างหรือรอผล</p>
+                  <p class="grade-note">ผลประมาณการใช้เกรดคาดการณ์ที่คุณกรอก และตัดทศนิยมหลังตำแหน่งที่สอง</p>
                   <ul id="grade-warnings" class="grade-warnings"></ul>
               </section>
 
@@ -396,7 +390,6 @@
                           <thead role="rowgroup"><tr role="row">
                               <th scope="col" role="columnheader">รายวิชา</th>
                               <th scope="col" role="columnheader">หน่วยกิต</th>
-                              <th scope="col" role="columnheader">เกรดจริง</th>
                               <th scope="col" role="columnheader">เกรดคาดการณ์</th>
                               <th scope="col" role="columnheader">จัดการ</th>
                           </tr></thead>
