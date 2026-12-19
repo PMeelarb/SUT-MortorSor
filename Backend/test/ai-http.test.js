@@ -42,6 +42,7 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
         return app;
     };
     expressFactory.json = express.json;
+    expressFactory.raw = express.raw;
     let providerCalls = 0;
     let providerUnavailable = false;
     class MockOpenAI {
@@ -235,6 +236,9 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
     assert.equal(catalog.courses.find(course => course.courseCode === 'TEST1001').category, 'major');
     assert.equal(catalog.courses.find(course => course.courseCode === 'GEN1001').category, 'genEd');
     assert.equal(catalog.courses.find(course => course.courseCode === 'GEN1001').status, 'not_offered');
+    assert.equal(catalog.metadata.dataStatus, 'VERIFIED_CURRENT');
+    assert.equal(catalog.metadata.sourceSystem, 'ORACLE');
+    assert.equal(catalog.courses.find(course => course.courseCode === 'GEN1001').metadata.dataStatus, 'COURSE_ONLY');
     const missingTerm = await fetch(base + '/api/catalog/offerings?' + new URLSearchParams({ faculty: context.faculty, major: context.major }));
     assert.equal(missingTerm.status, 400);
     const badSource = await fetch(base + '/api/recommend?' + query + '&mode=invent');
@@ -261,4 +265,15 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
     // /api/courses is the catalog-only router handler: code, name and credits; no guessed section or time.
     const courses = await (await fetch(base + '/api/courses')).json();
     assert.deepEqual(courses.data, [{ COURSECODE: 'TEST1001', COURSENAME: 'รายวิชาจำลอง', COURSEUNIT: '2.5' }]);
+    const gradeCatalog = await (await fetch(base + '/api/courses?metadata=1')).json();
+    assert.deepEqual(gradeCatalog.source, { provider: 'oracle', table: 'EXP_COURSE' });
+    assert.deepEqual(gradeCatalog.data.map(row => [row.COURSEID, row.CATALOG_CREDITS, row.SECTION]), [
+        ['1001', 2.5, undefined], ['1002', null, undefined], ['1003', 0, undefined]
+    ]);
+    assert.equal(gradeCatalog.metadata.dataStatus, 'COURSE_ONLY');
+
+    database.oracledb.getConnection = async () => { throw new Error('mock private connection error'); };
+    const unavailable = await fetch(base + '/api/catalog/offerings?' + catalogQuery);
+    assert.equal(unavailable.status, 503);
+    assert.equal((await unavailable.json()).metadata.dataStatus, 'SOURCE_UNAVAILABLE');
 });

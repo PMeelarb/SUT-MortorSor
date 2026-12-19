@@ -1,11 +1,5 @@
 // Automatic planning uses only verified offerings and the same confirmation
 // and fresh Oracle validation as AI Chat.
-const AUTO_PLAN_STATUS_TEXT = {
-    not_offered: 'ไม่เปิดสอนในปีการศึกษาและภาคเรียนนี้',
-    incomplete: 'มีกลุ่มเรียนแต่ข้อมูลวันหรือเวลายังไม่ครบ',
-    unpublished: 'ไม่มีข้อมูลเวลาเรียนที่ตรวจสอบได้'
-};
-
 // Shared by the timetable button and the AI Chat plan button. Returns true only
 // when verified courses were added and saved; throws on retrieval errors.
 window.autoScheduleForContext = async function(context, source = window.getPlanSource?.(), { excludeDays = [] } = {}) {
@@ -14,14 +8,17 @@ window.autoScheduleForContext = async function(context, source = window.getPlanS
     for (const [name, value] of Object.entries({ ...context, ...(source || {}) })) {
         if (value !== null && value !== undefined && value !== '') query.set(name, value);
     }
-    const response = await fetch(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/recommend?${query}`);
-    const result = await response.json();
-    if (!response.ok || result.status !== 'success') throw new Error(result.error || 'ค้นแผนการเรียนไม่สำเร็จ');
+    const result = await requestAcademic(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/recommend?${query}`, 'plan');
     if (snapshot !== JSON.stringify(window.getAIChatContext({ forSchedule: true }))) throw new Error('ชั้นปี เทอม หรือหลักสูตรเปลี่ยนไป กรุณาลองใหม่');
+    if (['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(result.metadata?.dataStatus)) {
+        window.showAppNotice(AcademicStatus.message(result.metadata, { scope: 'plan' }));
+        return false;
+    }
     if (!result.data?.length) {
         window.showAppNotice(result.unresolvedPlanRows > 0
             ? `แผนการเรียนมี ${result.unresolvedPlanRows} รายการที่ยืนยันรหัสวิชาไม่ได้ จึงยังจัดตารางให้ไม่ได้`
-            : 'ไม่พบแผนการเรียนที่ตรงกับบริบทใน Oracle กรุณาตรวจสำนักวิชา สาขา ปีหลักสูตร ชั้นปี และภาคเรียน');
+            : result.outcome === 'ambiguous_program' ? 'พบหลักสูตรหลายปี กรุณาระบุปีหลักสูตร'
+                : AcademicStatus.message(result.metadata, { scope: 'plan' }));
         return false;
     }
     const working = selectedCoursesData.map(course => ({ ...course }));
@@ -48,7 +45,7 @@ window.autoScheduleForContext = async function(context, source = window.getPlanS
         }
         if (!chosen && !usable.length) {
             const other = result.alternativeTerms?.[code];
-            skipped.push(`${code} — ${AUTO_PLAN_STATUS_TEXT[result.courseStatus?.[code]] || 'ยังไม่พบกลุ่มที่มีวัน เวลา และหน่วยกิตครบ'}`
+            skipped.push(`${code} — ${AcademicStatus.message({ dataStatus: 'COURSE_ONLY', targetAcademicYear: context.academicYear, targetSemester: context.semester })}`
                 + (other ? ` (มีเวลาเรียนล่าสุดปี ${other.academicYear} เทอม ${other.semester} เลือกเป็นแหล่งเวลาเองได้)` : ''));
         }
     }

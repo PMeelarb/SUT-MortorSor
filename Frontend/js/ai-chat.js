@@ -5,6 +5,8 @@ let aiHistoryScope = localStorage.getItem('sut_student_id');
 let aiPageUserId = null;
 let aiConversationContext = {};
 let aiConversationId = null;
+// Saved chat topic (Supabase) that new messages are added to; null = a new topic.
+let aiThreadId = null;
 let aiConversationVersion = 0;
 let aiAuthUserId;
 let aiWelcomeRequest = 0;
@@ -18,19 +20,26 @@ function syncAIConversation(authChanged = false) {
     if (aiHistoryScope !== owner || aiPageUserId !== pageUserId || authChanged) {
         aiHistoryScope = owner;
         aiPageUserId = pageUserId;
-        aiConversationVersion++;
-        aiConversationContext = {};
-        aiConversationId = null;
-        window.chatHistoryContext = [];
-        window.aiChatContext = { curriculumYear: null, academicYear: null };
-        const history = document.getElementById('ai-chat-history');
-        for (const bubble of Array.from(history?.children || [])) {
-            if (bubble.className.startsWith('ai-chat-message ')) bubble.remove();
-        }
+        clearAIConversation();
         const welcome = document.getElementById('ai-welcome-text');
         if (welcome && defaultAIWelcome !== undefined) welcome.textContent = defaultAIWelcome;
+        window.onAIAccountChange?.();
     }
     return aiConversationVersion;
+}
+
+// Empties the chat view and its state. Replies still on the way are then ignored.
+function clearAIConversation() {
+    aiConversationVersion++;
+    aiConversationContext = {};
+    aiConversationId = null;
+    aiThreadId = null;
+    window.chatHistoryContext = [];
+    window.aiChatContext = { curriculumYear: null, academicYear: null };
+    const history = document.getElementById('ai-chat-history');
+    for (const bubble of Array.from(history?.children || [])) {
+        if (bubble.className.startsWith('ai-chat-message ')) bubble.remove();
+    }
 }
 
 async function refreshAIWelcome() {
@@ -187,6 +196,78 @@ function renderAdvisorCourses(bubble, details) {
     bubble.appendChild(list);
 }
 
+function renderAIReplyDetails(bubble, result) {
+    if (!result) return;
+    renderAdvisorCourses(bubble, result.academicDetails);
+    if (result.metadata || result.sources?.length) {
+        const sources = advisorDisclosure(result.academicDetails?.english ? 'Sources' : 'แหล่งข้อมูล', 'advisor-sources');
+        const labels = document.createElement('p');
+        labels.textContent = [...AcademicStatus.details(result.metadata, result.language === 'en'),
+            ...(result.sources || []).map(source => source.label)].join(' · ');
+        sources.appendChild(labels);
+        bubble.appendChild(sources);
+    }
+}
+
+function addAIHistoryNote(bubble, text) {
+    const note = document.createElement('p');
+    note.className = 'advisor-history-note';
+    note.textContent = text;
+    bubble.appendChild(note);
+}
+
+// The Backend says whether this question and reply were saved to the topic.
+function showAIHistoryResult(bubble, saved) {
+    if (!saved) return;
+    if (saved.threadId) aiThreadId = saved.threadId;
+    if (!saved.saved) {
+        // The topic was deleted elsewhere: the next message starts a new one.
+        if (saved.code === 'THREAD_NOT_FOUND') aiThreadId = null;
+        addAIHistoryNote(bubble, saved.code === 'THREAD_NOT_FOUND'
+            ? 'หัวข้อนี้ถูกลบไปแล้ว ข้อความนี้จึงไม่ถูกบันทึก ข้อความถัดไปจะเริ่มหัวข้อใหม่'
+            : 'บันทึกประวัติแชตไม่สำเร็จ ข้อความนี้อาจไม่อยู่ในประวัติ');
+    }
+    window.onAIThreadSaved?.(saved);
+}
+
+window.getAIThreadId = () => aiThreadId;
+window.isAIChatBusy = () => aiChatPending;
+
+window.startNewAIChat = function() {
+    if (aiChatPending) return false;
+    clearAIConversation();
+    return true;
+};
+
+// Shows a saved topic. Old replies are read-only: no "add to timetable" buttons,
+// because offerings may have changed since. Ask again to get current actions.
+window.openAIThread = function(data) {
+    if (aiChatPending || !data?.thread?.id || !Array.isArray(data.messages)) return false;
+    // Settle the signed-in account first, or the next send would see a change and clear the topic.
+    syncAIConversation();
+    clearAIConversation();
+    aiThreadId = data.thread.id;
+    aiConversationContext = { ...(data.thread.context || {}) };
+    const personal = ['personal_profile', 'personal_greeting'];
+    if (data.olderOmitted) appendAIChatMessage('หัวข้อนี้ยาวมาก จึงแสดงเฉพาะข้อความล่าสุด');
+    for (const message of data.messages) {
+        if (message.role === 'user') {
+            appendAIChatMessage(message.content, true);
+            continue;
+        }
+        const bubble = appendAIChatMessage(message.content);
+        if (message.details?.omitted) addAIHistoryNote(bubble, 'รายละเอียดรายวิชาของคำตอบนี้ยาวเกินกว่าจะเก็บไว้ ถามใหม่เพื่อดูอีกครั้ง');
+        else renderAIReplyDetails(bubble, message.details);
+    }
+    // The model sees the same recent turns it would have seen in the live chat.
+    window.chatHistoryContext = data.messages.filter((message, index, all) => !personal.includes(
+        (message.role === 'user' ? all[index + 1] : message)?.details?.outcome))
+        .map(({ role, content }) => ({ role, content })).slice(-10);
+    const history = document.getElementById('ai-chat-history');
+    if (history) history.scrollTop = history.scrollHeight;
+    return true;
+};
+
 window.sendAIMessage = async function() {
     const input = document.getElementById('ai-msg-input');
     const history = document.getElementById('ai-chat-history');
@@ -203,13 +284,18 @@ window.sendAIMessage = async function() {
     const priorHistory = window.chatHistoryContext.slice(-10).map(item => ({ ...item }));
     appendAIChatMessage(message, true);
     input.value = '';
+    window.onAIMessageSent?.();
     const loading = appendAIChatMessage('SUT AI Advisor กำลังตอบ…');
     aiChatPending = true;
+    // Signed-in students keep their chat as a topic; others chat without saving.
+    const saveHistory = Boolean(typeof verifiedStudentSession !== 'undefined' && verifiedStudentSession?.userId);
     try {
         const plannerSource = window.getPlanSource?.();
         const result = await window.requestAIChat({
             message, context: aiConversationContext, history: priorHistory, selectedSemester: scheduled.semester, presentation: 'conversation',
             trackConversation: true, ...(aiConversationId ? { conversationId: aiConversationId } : {}),
+            saveHistory,
+            ...(aiThreadId ? { threadId: aiThreadId } : {}),
             selectedCourseIds: typeof selectedCoursesData === 'undefined' ? [] : selectedCoursesData.map(course => course.code).filter(Boolean),
             ...(window.planTerm?.academicYear ? { selectedAcademicYear: window.planTerm.academicYear } : {}),
             ...(plannerSource ? { source: plannerSource } : {})
@@ -233,14 +319,9 @@ window.sendAIMessage = async function() {
             window.aiChatContext = { ...result.context };
         }
         const bubble = appendAIChatMessage(result.reply);
-        renderAdvisorCourses(bubble, result.academicDetails);
-        if (Array.isArray(result.sources) && result.sources.length) {
-            const sources = advisorDisclosure(result.academicDetails?.english ? 'Sources' : 'แหล่งข้อมูล', 'advisor-sources');
-            const labels = document.createElement('p');
-            labels.textContent = result.sources.map(source => source.label).join(' | ');
-            sources.appendChild(labels);
-            bubble.appendChild(sources);
-        }
+        renderAIReplyDetails(bubble, result);
+        // No save result means the Backend did not see a valid sign-in.
+        showAIHistoryResult(bubble, result.history || (saveHistory ? { saved: false } : null));
         if (matchesView && Array.isArray(result.actions) && result.actions.length) {
             const button = document.createElement('button');
             button.type = 'button';

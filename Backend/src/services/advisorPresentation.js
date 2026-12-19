@@ -35,9 +35,6 @@ async function presentAcademic(complete, context, view, { english, followUp, rat
     }
     const notes = [...view.notes];
     if (view.reason && !lead.includes(view.reason) && hasSections) notes.push(view.reason);
-    if (historical) notes.push(english
-        ? 'Reference times are for planning only. Each section shows its original term.'
-        : 'กลุ่มเวลาอ้างอิงใช้จำลองตารางครับ ปีต้นทางระบุไว้ที่แต่ละกลุ่ม');
     return { reply: [lead, ...notes].join('\n'), academicDetails: { cards: view.cards, footer: view.footer, showAll, english }, presentationStatus };
 }
 

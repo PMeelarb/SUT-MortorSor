@@ -16,42 +16,12 @@
         .course-search-box { width: 100%; padding: 12px 15px; border: 1px solid #d1d5db; border-radius: 8px; margin-bottom: 15px; outline: none; font-family: 'Prompt', sans-serif; box-sizing: border-box; }
         .course-search-box:focus { border-color: #F05A28; }
 
-
-        /* ==========================================
-           สไตล์หน้าต่างสั่งงานด้วยเสียงแบบล้ำๆ (Gemini Style)
-           ========================================== */
-        #voice-overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(8px);
-            display: none; flex-direction: column; align-items: center; justify-content: center;
-            z-index: 100;
-        }
-        .gemini-mic-orb {
-            width: 80px; height: 80px; border-radius: 50%;
-            background: linear-gradient(135deg, #4285f4, #ea4335, #fbbc05, #34a853);
-            background-size: 300% 300%;
-            display: flex; align-items: center; justify-content: center;
-            color: white; font-size: 35px; cursor: pointer;
-            animation: gemini-glow 1.5s ease-in-out infinite alternate, gemini-gradient 4s ease infinite;
-            box-shadow: 0 0 20px rgba(66, 133, 244, 0.4);
-        }
-        @keyframes gemini-glow {
-            0% { transform: scale(0.95); box-shadow: 0 0 20px rgba(66,133,244,0.4); }
-            100% { transform: scale(1.15); box-shadow: 0 0 40px rgba(234,67,53,0.6), 0 0 60px rgba(66,133,244,0.3); }
-        }
-        @keyframes gemini-gradient {
-            0% { background-position: 0% 50%; }
-            50% { background-position: 100% 50%; }
-            100% { background-position: 0% 50%; }
-        }
-        .voice-text-display {
-            margin-top: 30px; font-size: 20px; font-weight: 500; color: #1f2937;
-            text-align: center; max-width: 85%; line-height: 1.5; min-height: 30px;
-        }
-        
     </style>
     <link rel="stylesheet" href="interface.css">
     <link rel="stylesheet" href="notifications.css">
+    <link rel="stylesheet" href="grade-calculator.css">
+    <link rel="stylesheet" href="ai-chat-history.css">
+    <link rel="stylesheet" href="voice-input.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body class="app-shell" inert>
@@ -88,6 +58,9 @@
         <button type="button" class="menu-item" onclick="switchPage('course-plan', this)">
             <i class="fa-solid fa-list-check"></i> วางแผนการเรียน
         </button>
+        <button type="button" id="grade-menu" class="menu-item" onclick="switchPage('grade-calculator', this)">
+            <i class="fa-solid fa-calculator" aria-hidden="true"></i> คำนวณเกรด
+        </button>
         <button type="button" class="menu-item" onclick="switchPage('community-chat', this)">
             <i class="fa-solid fa-users"></i> ชุมชนและแชต
         </button>
@@ -99,23 +72,32 @@
     <!-- 2. กล่อง AI ด้านล่าง -->
     <div class="ai-chat-section">
         
-        <div id="voice-overlay">
-            <div class="gemini-mic-orb" onclick="window.toggleVoiceRecognition()">
-                <i class="fa-solid fa-microphone"></i>
-            </div>
-            <div id="voice-interim-text" class="voice-text-display">กำลังฟัง...</div>
-            <div style="margin-top: 15px; font-size: 13px; color: #9ca3af;">(คลิกที่วงกลมสีๆ เพื่อหยุดฟัง)</div>
-        </div>
-        
         <div class="advisor-header">
             <div class="advisor-identity">
                 <span class="advisor-icon"><i class="fa-solid fa-robot" aria-hidden="true"></i></span>
                 <div><strong>SUT AI Advisor</strong><small>ผู้ช่วยวางแผนการเรียน</small></div>
             </div>
-            <button type="button" onclick="window.toggleChatExpand()" id="btn-expand-chat" aria-label="ขยายหรือย่อหน้าต่างแชต" aria-expanded="false" title="ขยายหรือย่อหน้าต่างแชต">
-                <i class="fa-solid fa-expand"></i>
-            </button>
+            <div class="advisor-header-actions">
+                <button type="button" id="btn-ai-history" class="advisor-header-button" aria-label="ประวัติแชต" title="ประวัติแชต" aria-expanded="false" aria-controls="ai-thread-panel">
+                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                </button>
+                <button type="button" id="btn-ai-new-chat" class="advisor-header-button" aria-label="เริ่มแชตใหม่" title="เริ่มแชตใหม่">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                </button>
+                <button type="button" onclick="window.toggleChatExpand()" id="btn-expand-chat" aria-label="ขยายหรือย่อหน้าต่างแชต" aria-expanded="false" title="ขยายหรือย่อหน้าต่างแชต">
+                    <i class="fa-solid fa-expand"></i>
+                </button>
+            </div>
         </div>
+
+        <!-- หัวข้อแชตที่บันทึกไว้: แถบซ้ายตอนขยาย, รายการเลื่อนลงตอนกล่องเล็ก -->
+        <nav id="ai-thread-panel" class="ai-thread-panel" aria-label="ประวัติแชต">
+            <button type="button" id="ai-thread-new" class="ai-thread-new">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i> แชตใหม่
+            </button>
+            <p id="ai-thread-status" class="ai-thread-status" role="status"></p>
+            <ul id="ai-thread-list" class="ai-thread-list"></ul>
+        </nav>
         
         <!-- พื้นที่แสดงแชท (ใส่ ID ai-chat-history) -->
         <div id="ai-chat-history" role="log" aria-label="บทสนทนากับ AI Advisor">
@@ -127,8 +109,17 @@
         
         <!-- ช่องพิมพ์ข้อความแบบมีปุ่มไมค์ -->
         <div class="advisor-input">
-            <div class="advisor-composer">
-                <input type="text" id="ai-msg-input" aria-label="ข้อความถึง AI Advisor" placeholder="ถามเรื่องการเรียน…" onkeypress="if(event.key === 'Enter') window.sendAIMessage()">
+            <div class="advisor-composer" id="ai-composer" data-voice="idle">
+                <canvas id="voice-wave" aria-hidden="true" hidden></canvas>
+                <textarea id="ai-msg-input" rows="1" aria-label="ข้อความถึง AI Advisor" placeholder="ถามเรื่องการเรียน…"></textarea>
+
+                <!-- ปุ่มตอนพูด: ยกเลิก / พูดเสร็จ -->
+                <button type="button" id="voice-cancel" onclick="window.cancelVoiceInput()" aria-label="ยกเลิกเสียงพูด" title="ยกเลิกเสียงพูด" hidden>
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+                <button type="button" id="voice-finish" onclick="window.toggleVoiceRecognition()" aria-label="พูดเสร็จแล้ว" title="พูดเสร็จแล้ว" hidden>
+                    <i class="fa-solid fa-check" aria-hidden="true"></i>
+                </button>
                 
                 <!-- ปุ่มไมโครโฟน -->
                 <button type="button" id="btn-mic-ai" onclick="window.toggleVoiceRecognition()" aria-label="กดเพื่อพูด" title="กดเพื่อพูด">
@@ -136,10 +127,11 @@
                 </button>
 
                 <!-- ปุ่มส่งข้อความ -->
-                <button type="button" class="advisor-send" onclick="window.sendAIMessage()" aria-label="ส่งข้อความ" title="ส่งข้อความ">
+                <button type="button" id="btn-ai-send" class="advisor-send" onclick="window.sendAIMessage()" aria-label="ส่งข้อความ" title="ส่งข้อความ">
                     <i class="fa-solid fa-arrow-up" style="font-size: 12px;"></i>
                 </button>
             </div>
+            <p id="voice-status" role="status"></p>
         </div>
 
     </div>
@@ -333,6 +325,68 @@
           </div>
 
           <!-- หน้า Community Chat -->
+          <section id="grade-calculator" class="page-view" style="display: none;" aria-labelledby="grade-title">
+              <div class="grade-heading">
+                  <h2 id="grade-title" class="page-title">คำนวณเกรด</h2>
+                  <div class="grade-actions">
+                      <button id="grade-load" type="button">โหลดข้อมูลเดิม</button>
+                      <button id="grade-save" type="button" class="grade-primary">บันทึกเกรด</button>
+                  </div>
+              </div>
+              <p id="grade-storage-status" class="grade-message" role="status"></p>
+
+              <section class="grade-panel" aria-label="เลือกภาคเรียน">
+                  <div class="grade-term">
+                      <label for="grade-academic-year">ปีการศึกษา (พ.ศ.)
+                          <input id="grade-academic-year" type="number" min="2400" max="3000" step="1" placeholder="เช่น 2569">
+                      </label>
+                      <label for="grade-semester">ภาคเรียน
+                          <select id="grade-semester">
+                              <option value="1">เทอม 1</option>
+                              <option value="2">เทอม 2</option>
+                              <option value="3">เทอม 3</option>
+                          </select>
+                      </label>
+                  </div>
+                  <div id="grade-saved-terms" class="grade-term-links" aria-label="ภาคเรียนที่มีรายวิชา"></div>
+              </section>
+
+              <section class="grade-panel" aria-labelledby="grade-summary-title">
+                  <h3 id="grade-summary-title">ผลการคำนวณ</h3>
+                  <div class="grade-metrics" aria-live="polite">
+                      <div><span>GPA ภาคเรียน · คาดการณ์</span><strong id="grade-semester-predicted">ยังไม่มีข้อมูล</strong></div>
+                      <div><span>GPAX สะสม · คาดการณ์</span><strong id="grade-cumulative-predicted">ยังไม่มีข้อมูล</strong></div>
+                  </div>
+                  <p id="grade-scope" class="grade-note"></p>
+                  <p class="grade-note">ผลประมาณการใช้เกรดคาดการณ์ที่คุณกรอก และตัดทศนิยมหลังตำแหน่งที่สอง</p>
+                  <ul id="grade-warnings" class="grade-warnings"></ul>
+              </section>
+
+              <section class="grade-panel" aria-labelledby="grade-courses-title">
+                  <h3 id="grade-courses-title">รายวิชาในภาคเรียน</h3>
+                  <form id="grade-search" class="grade-search">
+                      <label for="grade-query">ค้นหารายวิชาจากแค็ตตาล็อก
+                          <input id="grade-query" type="search" maxlength="120" placeholder="รหัสวิชาหรือชื่อวิชา" required>
+                      </label>
+                      <button class="grade-primary" type="submit">ค้นหา</button>
+                  </form>
+                  <div id="grade-course-status" class="grade-message" role="status"></div>
+                  <ul id="grade-results" class="grade-results" aria-label="ผลค้นหารายวิชา" hidden></ul>
+                  <p id="grade-empty" class="grade-note">ยังไม่มีรายวิชาในภาคเรียนนี้</p>
+                  <div id="grade-table-wrap" class="grade-table-wrap" hidden>
+                      <table class="grade-table" role="table" aria-labelledby="grade-courses-title">
+                          <thead role="rowgroup"><tr role="row">
+                              <th scope="col" role="columnheader">รายวิชา</th>
+                              <th scope="col" role="columnheader">หน่วยกิต</th>
+                              <th scope="col" role="columnheader">เกรดคาดการณ์</th>
+                              <th scope="col" role="columnheader">จัดการ</th>
+                          </tr></thead>
+                          <tbody id="grade-entries" role="rowgroup"></tbody>
+                      </table>
+                  </div>
+              </section>
+          </section>
+
           <div id="community-chat" class="page-view" style="display: none; height: 100%; background: #e9e9e9; padding: 0;">
               <div class="community-layout">
                   <div class="chat-sidebar-left">
@@ -649,14 +703,18 @@
     <script src="js/notifications.js"></script>
     <script src="js/profile-session.js"></script>
     <script src="js/utils.js"></script>
+    <script src="js/academic-status.js"></script>
     <script src="js/api.js"></script>
     <script src="js/plan-term.js"></script>
     <script src="js/initialization.js"></script>
     <script src="js/navigation.js"></script>
+    <script src="js/grades.js"></script>
+    <script src="js/grade-calculator.js"></script>
     <script src="js/course-search.js"></script>
     <script src="js/timetable.js"></script>
     <script src="js/auto-recommend.js"></script>
     <script src="js/ai-chat.js"></script>
+    <script src="js/ai-chat-history.js"></script>
     <script src="js/ai-schedule.js"></script>
     <script src="js/course-cart.js"></script>
     <script src="js/schedule-storage.js"></script>

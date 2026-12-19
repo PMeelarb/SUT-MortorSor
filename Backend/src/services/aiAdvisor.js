@@ -1,4 +1,5 @@
-const { AdvisorError, courseKey, completeOffering, dayName, timeMinutes } = require('./academicData');
+const AcademicStatus = require('../../../Frontend/js/academic-status');
+const { AdvisorError, courseKey, completeOffering, dayName, timeMinutes, offeringMetadata } = require('./academicData');
 const { routeMessage, requestedProfileFields, academicNumbers } = require('./advisorIntent');
 const { profileWelcome, profileAccessMessage } = require('./advisorProfile');
 const { courseCard, presentAcademic } = require('./advisorPresentation');
@@ -73,7 +74,20 @@ function requireContext(context) {
     }
 }
 
+function offeringStatusLines(evidence, context, offerings, english) {
+    if (['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(evidence.metadata?.dataStatus)) {
+        return AcademicStatus.lines(evidence.metadata, { english });
+    }
+    const metadata = offeringMetadata(evidence.metadata, context, {
+        offerings, found: true, published: evidence.term?.published
+    });
+    return AcademicStatus.lines(metadata, { english });
+}
+
 function noDataReply(evidence, context, english) {
+    if (['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(evidence.metadata?.dataStatus)) {
+        return AcademicStatus.message(evidence.metadata, { english });
+    }
     if (evidence.unresolvedPlanRows) return english
         ? `Oracle lists ${evidence.unresolvedPlanRows} study-plan entries for year ${context.yearLevel}, term ${context.semester}, but none could be matched to a verified course code.`
         : `Oracle มีแผนการเรียนชั้นปี ${context.yearLevel} ภาคเรียน ${context.semester} จำนวน ${evidence.unresolvedPlanRows} รายการ แต่ยังยืนยันรหัสวิชาจากทะเบียนรายวิชาไม่ได้ทุกรายการ`;
@@ -85,8 +99,8 @@ function noDataReply(evidence, context, english) {
     if (english) return evidence.program
         ? `No study-plan entries were found for year ${context.yearLevel}, term ${context.semester} in this curriculum.`
         : 'Oracle found no curriculum matching the faculty, program and curriculum year provided.';
-    if (!evidence.program) return 'ไม่พบหลักสูตรที่ตรงกับสำนักวิชา สาขา และปีหลักสูตรที่ระบุใน Oracle';
-    return `ไม่พบข้อมูลแผนการเรียนชั้นปี ${context.yearLevel} ภาคเรียน ${context.semester} ของหลักสูตรนี้ใน Oracle จึงยังแนะนำวิชาหรือยืนยันกลุ่มเปิดสอนในขอบเขตนี้ไม่ได้`;
+    if (!evidence.program) return 'ไม่พบหลักสูตรที่ตรงกับสำนักวิชา สาขา และปีหลักสูตรที่ระบุ';
+    return `ไม่พบข้อมูลแผนการเรียนชั้นปี ${context.yearLevel} ภาคเรียน ${context.semester} ของหลักสูตรนี้ในฐานข้อมูลที่ระบบตรวจสอบ`;
 }
 
 const CONVERSATION_PROMPT = `คุณคือ SUT AI Advisor ตอบคำทักทายและคำถามทั่วไป เช่น วิธีอ่านหนังสือหรือการบริหารเวลา
@@ -234,25 +248,16 @@ function renderReply(selection, evidence, context, { day, schedule, availability
     const term = english ? `Offerings for academic year ${context.academicYear}, term ${context.semester}${day ? `, ${labelDay(day)}` : ''}`
         : `ข้อมูลเปิดสอน ปีการศึกษา ${context.academicYear} ภาคเรียน ${context.semester}${day ? ` วัน${day}` : ''}`;
     lines.push('', `${term} [oracle-offerings]`);
-    const termInfo = evidence.term;
-    if (termInfo && !termInfo.published) {
-        view?.notes.push(english ? 'The target term has no published timetable in the available records.' : 'ยังไม่มีตารางสอนของเทอมเป้าหมายในข้อมูลที่ตรวจสอบได้ครับ');
-        lines.push(english ? `⚠️ The timetable for academic year ${context.academicYear}, term ${context.semester} is not in Oracle yet.`
-            : `⚠️ ปีการศึกษา ${context.academicYear} ภาคเรียน ${context.semester} ยังไม่มีตารางสอนจริงใน Oracle`);
-    }
-    if (evidence.offerings.some(group => group.reference)) {
-        lines.push(english
-            ? `Sections marked "reference" use real times from an earlier term for a draft timetable only. They do not confirm that the course is offered in ${context.academicYear}.`
-            : `กลุ่มที่มีป้าย "เวลาอ้างอิง" ใช้เวลาจริงจากปีหรือเทอมก่อนหน้า เพื่อจำลองตารางเท่านั้น ยังไม่ยืนยันการเปิดสอนปี ${context.academicYear}`);
+    if (evidence.term) {
+        const statusLines = offeringStatusLines(evidence, context, evidence.offerings, english);
+        lines.push(...statusLines);
+        view?.notes.push(...statusLines);
     }
     const missingOffering = code => {
-        const status = evidence.courseStatus?.[code];
         const other = evidence.alternativeTerms?.[code];
         const hint = other ? (english ? ` Latest verified times: academic year ${other.academicYear}, term ${other.semester} (choose it as the time source if you want to use it).`
             : ` มีเวลาเรียนล่าสุดที่ตรวจสอบได้ในปี ${other.academicYear} เทอม ${other.semester} หากต้องการใช้ ให้เลือกเป็นแหล่งเวลาเอง`) : '';
-        if (status === 'not_offered') return (english ? 'Not offered in this academic year and term.' : 'ไม่เปิดสอนในปีการศึกษาและภาคเรียนนี้') + hint;
-        if (status === 'unpublished') return (english ? 'No verified meeting time.' : 'ไม่มีข้อมูลเวลาเรียนที่ตรวจสอบได้') + hint;
-        return english ? 'No offering was found for this academic year and term.' : 'ไม่พบกลุ่มเปิดสอนในผลค้นของปีการศึกษาและภาคเรียนนี้';
+        return AcademicStatus.message({ dataStatus: 'COURSE_ONLY' }, { english }) + hint;
     };
     for (const code of selection.codes) {
         const course = evidence.plan.find(item => item.courseCode === code);
@@ -473,7 +478,8 @@ function renderCategoryOffering(catalog, context, { category, days, avoidDays, n
         return [english
             ? `I found no ${label} with a verified section${whenText} in ${term}.${days.length && other ? ` ${other} course(s) meet on other days.` : ''}`
             : `ไม่พบ${label}ที่มีกลุ่มเรียนพร้อมเวลาที่ตรวจสอบได้${whenText} ใน${term}${days.length && other ? ` แต่มี ${other} วิชาที่เรียนวันอื่น ลองถามโดยเปลี่ยนวันได้ครับ` : ''}`,
-        ...relaxedNotes].join('\n');
+        ...(catalog.term?.published === false || ['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(catalog.metadata?.dataStatus)
+            ? offeringStatusLines(catalog, context, [], english).slice(0, 1) : []), ...relaxedNotes].join('\n');
     }
 
     const limit = moreCount || CATEGORY_LIMIT;
@@ -493,20 +499,14 @@ function renderCategoryOffering(catalog, context, { category, days, avoidDays, n
         view.notes.push(...relaxedNotes);
         if (narrowing.length) view.notes.push(narrowing.join(' · '));
         if (start + shown.length < matches.length) view.notes.push(english ? 'Say “more” for the next courses.' : 'พิมพ์ “ขอดูเพิ่ม” เพื่อดูวิชาถัดไปได้ครับ');
-        if (catalog.term && !catalog.term.published) view.notes.push(english ? 'The target term has no published timetable in the available records.'
-            : 'ยังไม่มีตารางสอนของเทอมเป้าหมายในข้อมูลที่ตรวจสอบได้ครับ');
     }
     const lines = [english
         ? `Here are ${label} for ${program} with sections${when.length ? ` ${when.join(', ')}` : ''} in ${term}${narrowing.length ? ` (${narrowing.join(', ')})` : ''}:`
         : `ได้เลยครับ ${label}${label.endsWith(')') ? ' ' : ''}ของหลักสูตร ${program} ที่มีกลุ่มเรียน${when.length ? `${when.join(' ')} ` : ''}ใน${term}${narrowing.length ? ` (${narrowing.join(', ')})` : ''} มีดังนี้ครับ`];
     lines.push(...relaxedNotes);
-    if (catalog.term && !catalog.term.published) {
-        lines.push(english ? `⚠️ The timetable for ${term} is not in Oracle yet.` : `⚠️ ${term} ยังไม่มีตารางสอนจริงใน Oracle`);
-    }
-    if (shown.some(item => item.groups.some(group => group.reference))) {
-        lines.push(english ? 'Sections marked "reference" use real times from an earlier term for planning only; they do not confirm the course is offered.'
-            : `กลุ่มที่มีป้าย "เวลาอ้างอิง" ใช้เวลาจริงจากปีหรือเทอมก่อนหน้า เพื่อจำลองตารางเท่านั้น ยังไม่ยืนยันการเปิดสอนปี ${context.academicYear}`);
-    }
+    const statusLines = offeringStatusLines(catalog, context, shown.flatMap(item => item.groups), english);
+    view?.notes.push(...statusLines);
+    lines.push(...statusLines);
     lines.push(english ? 'Order: real offerings first, then sections only on the requested days, then courses of 2+ credits, then courses with more sections (easier to fit).'
         : 'เรียงจาก: เปิดสอนจริงก่อน → กลุ่มที่เรียนเฉพาะวันที่ขอ → วิชา 2 หน่วยกิตขึ้นไป → วิชาที่เปิดหลายกลุ่ม (เลือกเวลาได้ง่ายกว่า)');
     lines.push('', `${label} [oracle-offerings]`);
@@ -560,19 +560,11 @@ function renderCourseInfo(evidence, context, { describe, english }) {
         lines.push(english ? 'This course is not in your program structure in Oracle.' : 'ไม่พบวิชานี้ในโครงสร้างหลักสูตรของคุณใน Oracle');
     }
     if (evidence.term) {
-        const term = english ? `Academic year ${context.academicYear}, term ${context.semester}` : `ปีการศึกษา ${context.academicYear} ภาคเรียนที่ ${context.semester}`;
         const groups = evidence.offerings.filter(group => group.courseCode === code && group.actionable);
-        const status = evidence.courseStatus?.[code];
         const other = evidence.alternativeTerms?.[code];
         const hint = other ? (english ? ` Latest verified times: ${other.academicYear}/${other.semester}.` : ` มีเวลาเรียนล่าสุดที่ตรวจสอบได้ในปี ${other.academicYear} เทอม ${other.semester}`) : '';
-        if (status === 'offered') lines.push(english ? `${term}: offered, ${groups.length} section(s) with verified times.` : `${term}: เปิดสอน ${groups.length} กลุ่มที่มีเวลาเรียนครบ`);
-        else if (status === 'reference') {
-            const source = [...new Set(groups.map(group => `${group.sourceAcademicYear}/${group.sourceSemester}`))].join(', ');
-            lines.push(english ? `${term}: no real timetable yet; ${groups.length} reference section(s) from ${source} (draft only).`
-                : `${term}: ยังไม่มีเวลาเรียนจริง มีเวลาอ้างอิง ${groups.length} กลุ่มจาก ${source} (ใช้จำลองเท่านั้น)`);
-        } else if (status === 'incomplete') lines.push(english ? `${term}: has sections, but their days or times are missing.` : `${term}: มีกลุ่มเรียน แต่ยังไม่มีวันหรือเวลาเรียน`);
-        else if (status === 'not_offered') lines.push((english ? `${term}: not offered.` : `${term}: ไม่เปิดสอน`) + hint);
-        else if (status === 'unpublished') lines.push((english ? `${term}: no verified meeting time.` : `${term}: ยังไม่มีข้อมูลเวลาเรียนที่ตรวจสอบได้`) + hint);
+        lines.push(...offeringStatusLines(evidence, context, groups, english));
+        if (hint && !groups.length) lines.push(hint.trim());
         for (const group of groups.slice(0, SECTIONS_PER_COURSE)) lines.push(renderGroupLine(group, english));
         if (groups.length > SECTIONS_PER_COURSE) lines.push(english ? `  ◦ and ${groups.length - SECTIONS_PER_COURSE} more section(s)` : `  ◦ และอีก ${groups.length - SECTIONS_PER_COURSE} กลุ่ม`);
     }
@@ -639,6 +631,7 @@ function createAIAdvisor({ repository, complete }) {
                 ...(profile ? { conversationContext: requestedContext } : {}) });
         const english = !/[ก-๙]/.test(original)
             && (/[a-z]{2}/i.test(original) || !/[ก-๙]/.test(history.filter(item => item.role === 'user').at(-1)?.content || ''));
+        extras.language = english ? 'en' : 'th';
         const conversational = body.presentation === 'conversation' || Boolean(session);
         const showAll = route.showAll;
         const newView = kind => conversational ? { kind, cards: [], notes: [] } : undefined;
@@ -775,11 +768,12 @@ function createAIAdvisor({ repository, complete }) {
             const missing = ['faculty', 'major'].filter(name => !context[name]);
             if (missing.length) return missingReply(missing);
             const evidence = await repository.readStructure(context);
+            extras.metadata = evidence.metadata;
             if (!evidence.program) return answer(evidence.status, noDataReply(evidence, context, english), context);
             context = { ...context, curriculumYear: evidence.program.curriculumYear };
             if (!evidence.conditions.length) {
                 return answer('structure_not_found', english ? 'Oracle has no curriculum structure for this program.'
-                    : 'ไม่พบข้อมูลโครงสร้างหลักสูตรนี้ใน Oracle', context, evidence.sources);
+                    : 'ไม่พบข้อมูลโครงสร้างหลักสูตรนี้', context, evidence.sources);
             }
             const structure = renderStructure(evidence, context, english);
             if (conversational) {
@@ -803,6 +797,7 @@ function createAIAdvisor({ repository, complete }) {
             const missing = ['faculty', 'major', 'academicYear', 'semester'].filter(name => !context[name]);
             if (missing.length) return missingReply(missing);
             const catalog = await repository.readTermCatalog(context, source);
+            extras.metadata = catalog.metadata;
             if (!catalog.program) return answer(catalog.status, noDataReply(catalog, context, english), context);
             context = { ...context, curriculumYear: catalog.program.curriculumYear };
             programId = catalog.program.programId || null;
@@ -836,8 +831,9 @@ function createAIAdvisor({ repository, complete }) {
             // but never fails because of the offering part.
             const includeOfferings = offeringQuestion || Boolean(context.academicYear && context.semester);
             const evidence = await repository.readCourse(route.search, context, { includeOfferings, source, strictOfferings: offeringQuestion });
-            if (!evidence.plan.length) return answer('course_not_found', english
-                ? 'No matching course was found in Oracle.' : 'ไม่พบรายวิชาที่ตรงกับรหัสหรือชื่อที่ระบุใน Oracle', context, evidence.sources);
+            extras.metadata = evidence.metadata;
+            if (!evidence.plan.length) return answer('course_not_found',
+                AcademicStatus.message(evidence.metadata || { dataStatus: 'UNKNOWN' }, { scope: 'catalog', english }), context, evidence.sources);
             if (offeringQuestion && evidence.plan.length !== 1) {
                 const ask = english ? 'Please specify the exact course code from the matches below.'
                     : 'กรุณาระบุรหัสวิชาให้ชัดเจนจากผลค้นต่อไปนี้';
@@ -891,6 +887,7 @@ function createAIAdvisor({ repository, complete }) {
             return missingReply([english ? 'your available time range' : 'ช่วงเวลาว่าง เช่น 10:00–13:00']);
         }
         const evidence = await repository.read(context, { includeOfferings, source });
+        extras.metadata = evidence.metadata;
         if (evidence.program && !context.curriculumYear) {
             context = { ...context, curriculumYear: optionalInteger(evidence.program.curriculumYear, 'curriculumYear', 1900, 3000) };
             if (!context.curriculumYear) throw new AdvisorError('DATA_INCOMPLETE', 'หลักสูตรที่พบยังไม่มีปีหลักสูตรที่ยืนยันได้');
@@ -1003,6 +1000,8 @@ function createAIAdvisor({ repository, complete }) {
             throw new AdvisorError('DUPLICATE_COURSE', 'เลือกได้หนึ่งกลุ่มต่อรายวิชา');
         }
         return { status: 'success', context, courses: verified, sources: evidence.sources,
+            metadata: offeringMetadata(evidence.metadata, context, { offerings: verified, found: true,
+                published: evidence.term?.published }),
             unresolvedPlanRows: evidence.unresolvedPlanRows ?? 0 };
     }
     return { chat, validateCourses };

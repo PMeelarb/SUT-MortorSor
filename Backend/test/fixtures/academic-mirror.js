@@ -1,0 +1,44 @@
+// Synthetic values only. The weekday and slot examples model the verified Oracle semantics.
+module.exports = function fixture() {
+    return {
+        EXP_FACULTY: [{ FACULTYID: '1', FACULTYNAME: 'สำนักวิชาจำลอง' }],
+        EXP_PROGRAM: [
+            { PROGRAMID: '100', FACULTYID: '1', PROGRAMNAME: 'หลักสูตรจำลอง', PROGRAMYEAR: 2565 },
+            { PROGRAMID: '101', FACULTYID: '1', PROGRAMNAME: 'หลักสูตรจำลอง', PROGRAMYEAR: 2568 }
+        ],
+        EXP_COURSE: [
+            { COURSEID: '9007199254740993', COURSECODE: ' DEM 100 ', COURSENAME: 'วิชาจำลอง', COURSENAMEENG: null, COURSEUNIT: '3(3-0-6)' },
+            { COURSEID: '20', COURSECODE: 'DEM100', COURSENAME: 'วิชาจำลองรุ่นเก่า', COURSENAMEENG: null, COURSEUNIT: '3' }
+        ],
+        EXP_STUDYPLAN: [
+            { PROGRAMID: '100', COURSEID: '20', STUDENTYEAR: 1, SEMESTER: 1 },
+            { PROGRAMID: '101', COURSEID: '9007199254740993', STUDENTYEAR: 1, SEMESTER: 3 },
+            { PROGRAMID: '101', COURSEID: '404', STUDENTYEAR: 1, SEMESTER: 3 },
+            { PROGRAMID: '101', COURSEID: '404', STUDENTYEAR: 1, SEMESTER: 3 }
+        ],
+        EXP_PROGRAMSTRUCTURE: [
+            { PROGRAMID: '101', CONDITIONID: '1.', DESCRIPTION: 'กลุ่มวิชาจำลอง', DESCRIPTIONENG: null, CREDITTOTAL: '3', CONDITIONTYPE: null }
+        ],
+        EXP_COURSEINPROGRAM: [{ PROGRAMID: '101', CONDITIONID: '1.', COURSEID: '9007199254740993' }],
+        EXP_CLASS: [
+            { CLASSID: '110', COURSEID: '20', ACADYEAR: 2563, SEMESTER: 1, SECTION: '1', LEVELID: '1' },
+            { CLASSID: '111', COURSEID: '9007199254740993', ACADYEAR: 2569, SEMESTER: 2, SECTION: '1', LEVELID: '1' },
+            { CLASSID: '112', COURSEID: '9007199254740993', ACADYEAR: 2569, SEMESTER: 2, SECTION: '2', LEVELID: '1' },
+            { CLASSID: '113', COURSEID: '9007199254740993', ACADYEAR: 2569, SEMESTER: 3, SECTION: null, LEVELID: '1' },
+            { CLASSID: '114', COURSEID: '20', ACADYEAR: 2569, SEMESTER: 1, SECTION: '1', LEVELID: '2' }
+        ],
+        EXP_CLASSTIMETABLE: [
+            { CLASSID: '111', WEEKDAY: 1, TIMESLOTFROM: 97, TIMESLOTTO: 144 },
+            { CLASSID: '111', WEEKDAY: 1, TIMESLOTFROM: 97, TIMESLOTTO: 144 },
+            { CLASSID: '111', WEEKDAY: 2, TIMESLOTFROM: 144, TIMESLOTTO: 145 },
+            { CLASSID: '112', WEEKDAY: 9, TIMESLOTFROM: 97, TIMESLOTTO: 146 },
+            { CLASSID: '114', WEEKDAY: 1, TIMESLOTFROM: 97, TIMESLOTTO: 144 }
+        ],
+        EXP_SYSTIMESLOT: [
+            { TIMESLOT: 97, TIMEOF: '08:00' }, { TIMESLOT: 144, TIMEOF: '11:55' },
+            { TIMESLOT: 145, TIMEOF: '12:00' }, { TIMESLOT: 146, TIMEOF: '12:05' }
+        ],
+        EXP_SYSTIMEWEEK: [{ WEEKDAY: 1, WEEKCALLLONG: 'วันอาทิตย์' }, { WEEKDAY: 2, WEEKCALLLONG: 'วันจันทร์' }],
+        EXP_CLASSEXAM: [{ CLASSID: '111', EXAMCODE: 'M', EXAMDATE: '2026-11-30', EXAMTIMEFROM: '09:00', EXAMTIMETO: '11:00' }]
+    };
+};

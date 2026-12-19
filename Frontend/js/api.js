@@ -18,7 +18,27 @@ async function getAdvisorAccessToken() {
     return !verified || result?.error ? null : session?.access_token || null;
 }
 
-async function requestAIEndpoint(path, payload, token) {
+function academicRequestError(metadata, fallback, options) {
+    const error = new Error(metadata ? AcademicStatus.message(metadata, options) : fallback);
+    error.metadata = metadata;
+    return error;
+}
+
+async function requestAcademic(url, scope) {
+    let response;
+    try {
+        response = await fetch(url);
+    } catch {
+        throw academicRequestError({ dataStatus: 'SOURCE_UNAVAILABLE' }, undefined, { scope });
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== 'success') {
+        throw academicRequestError(result?.metadata, result?.error || AcademicStatus.message(), { scope });
+    }
+    return result;
+}
+
+async function requestAIEndpoint(path, payload, token, method = payload === undefined ? 'GET' : 'POST', timeout = 30000) {
     let response;
     try {
         const url = new URL(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}${path}`);
@@ -27,13 +47,13 @@ async function requestAIEndpoint(path, payload, token) {
             throw new Error('Advisor authentication requires HTTPS');
         }
         response = await fetch(url.href, {
-            method: payload === undefined ? 'GET' : 'POST',
+            method,
             headers: {
                 ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
                 ...(token ? { Authorization: `Bearer ${token}` } : {})
             },
             ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-            signal: AbortSignal.timeout(30000),
+            signal: AbortSignal.timeout(timeout),
             redirect: 'error',
             cache: 'no-store'
         });
@@ -47,14 +67,42 @@ async function requestAIEndpoint(path, payload, token) {
         throw new Error('ระบบ AI ส่งข้อมูลกลับมาไม่สมบูรณ์ กรุณาลองใหม่');
     }
     if (!response.ok || result?.status !== 'success') {
-        throw new Error(typeof result?.error === 'string' ? result.error : 'ไม่สามารถยืนยันข้อมูลจากระบบ AI ได้');
+        throw academicRequestError(result?.metadata, typeof result?.error === 'string' ? result.error : 'ไม่สามารถยืนยันข้อมูลจากระบบ AI ได้');
     }
     return result;
 }
 
-window.requestAIChat = async payload => requestAIEndpoint('/api/aichat', payload, await getAdvisorAccessToken());
+// Sends one voice recording and returns { text }. Abort the signal to cancel.
+window.requestAITranscription = async (audio, signal) => {
+    const token = await getAdvisorAccessToken();
+    if (!token) throw new Error('กรุณาเข้าสู่ระบบก่อนใช้ไมโครโฟน');
+    let response;
+    try {
+        const url = new URL(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/ai/transcribe`);
+        const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if ((!localHttp && url.protocol !== 'https:') || url.username || url.password) throw new Error('Voice input requires HTTPS');
+        response = await fetch(url.href, {
+            method: 'POST', body: audio, redirect: 'error', cache: 'no-store',
+            headers: { 'Content-Type': audio.type, Authorization: `Bearer ${token}` },
+            signal: AbortSignal.any([signal, AbortSignal.timeout(75000)])
+        });
+    } catch {
+        throw new Error('ส่งเสียงไปแปลงเป็นข้อความไม่สำเร็จ กรุณาลองใหม่');
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== 'success' || typeof result.text !== 'string') {
+        throw new Error(typeof result?.error === 'string' ? result.error : 'แปลงเสียงเป็นข้อความไม่สำเร็จ กรุณาลองใหม่');
+    }
+    return result;
+};
+// A reply can need two model calls, then up to 8 seconds to save.
+window.requestAIChat = async payload => requestAIEndpoint('/api/aichat', payload, await getAdvisorAccessToken(), 'POST', 60000);
 window.requestAIProfile = async () => requestAIEndpoint('/api/ai/profile', undefined, await getAdvisorAccessToken());
 window.validateAICourses = payload => requestAIEndpoint('/api/ai/courses/validate', payload);
+// Saved chat topics need a signed-in student; without a token the Backend answers 401.
+window.requestAIThreads = async () => requestAIEndpoint('/api/ai/threads', undefined, await getAdvisorAccessToken());
+window.requestAIThread = async id => requestAIEndpoint(`/api/ai/threads/${encodeURIComponent(id)}`, undefined, await getAdvisorAccessToken());
+window.deleteAIThread = async id => requestAIEndpoint(`/api/ai/threads/${encodeURIComponent(id)}`, undefined, await getAdvisorAccessToken(), 'DELETE');
 
 // 2. ฟังก์ชันดึงข้อมูลวิชาหลัก (แยกระบบป้องกันบั๊กชนกัน)
 // ==========================================
@@ -95,18 +143,24 @@ globalThis.document?.addEventListener('planterm:change', () => {
 
 // Share catalog names across initialization and reviews. Section selection reads fresh evidence.
 let masterCourseRequest;
+let masterCourseSource;
+let masterCourseMetadata;
 function getMasterCourseRows() {
     masterCourseRequest ||= (async () => {
-        const response = await fetch(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/courses`);
-        const result = await response.json();
-        if (!response.ok || result.status !== 'success') throw new Error('โหลดรายชื่อวิชาไม่สำเร็จ');
+        const result = await requestAcademic(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/courses?metadata=1`, 'catalog');
         masterCourses = extractRows(result).map(normalizeCourseRow).filter(course => course.COURSECODE);
+        masterCourseSource = result.source;
+        masterCourseMetadata = result.metadata;
         return masterCourses;
     })().catch(error => {
         masterCourseRequest = undefined;
         throw error;
     });
     return masterCourseRequest;
+}
+
+async function getMasterCourseCatalog() {
+    return { rows: await getMasterCourseRows(), source: masterCourseSource, metadata: masterCourseMetadata };
 }
 
 async function fetchMasterCourses() {

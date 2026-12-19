@@ -261,12 +261,6 @@
 .advisor-composer .advisor-send:hover { background: var(--sut-ember); }
 .advisor-composer #btn-mic-ai { background: transparent; }
 .advisor-course-button { width: 100%; margin-top: 10px; }
-.app-shell .gemini-mic-orb {
-    background: linear-gradient(145deg, #ff9b4f, var(--sut-action), #70231a);
-    box-shadow: 0 0 35px #f05a2866;
-    animation: voice-pulse 1.7s ease-in-out infinite alternate;
-}
-@keyframes voice-pulse { to { transform: scale(1.08); box-shadow: 0 0 50px #f05a2888; } }
 
 /* Profile */
 .app-shell #personal-info { padding: clamp(14px, 2vw, 25px); background: #fcf8f5; }

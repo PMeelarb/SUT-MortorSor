@@ -54,6 +54,7 @@ function prepareAICourseRows(courses, existing, context) {
                 // Data type, source term and verification state travel with the saved row.
                 dataType: course.reference === true ? 'historical_simulation' : 'confirmed_offering',
                 reference: course.reference === true,
+                metadata: course.metadata,
                 sourceAcademicYear: course.reference === true ? course.sourceAcademicYear ?? null : context.academicYear,
                 sourceSemester: course.reference === true ? course.sourceSemester ?? null : context.semester,
                 verificationStatus: course.reference === true ? 'simulated' : 'verified',
@@ -89,12 +90,9 @@ window.applyAICoursesList = async function(requested, replyContext, timetableSou
         const preview = result.courses.map(course => `${course.courseCode} ${course.courseName} กลุ่ม ${course.section}`
             + (course.reference === true ? ` (เวลาอ้างอิง ปี ${course.sourceAcademicYear} เทอม ${course.sourceSemester})` : '') + '\n'
             + course.meetings.map(meeting => `${meeting.day} ${meeting.start}–${meeting.end}`).join(', ')).join('\n\n');
-        const simulated = result.courses.filter(course => course.reference === true);
-        const sourceTerms = [...new Set(simulated.map(course => `ปี ${course.sourceAcademicYear} เทอม ${course.sourceSemester}`))];
         const notice = (result.unresolvedPlanRows > 0
             ? `\nแผนการเรียนยังมี ${result.unresolvedPlanRows} รายการที่ยืนยันรหัสวิชาไม่ได้\n` : '')
-            + (simulated.length
-                ? `\n⚠️ ข้อมูลจำลอง: ${simulated.length} วิชาใช้เวลาเรียนอ้างอิงจาก ${sourceTerms.join(', ')} ยังไม่ยืนยันเวลาเปิดสอนปีการศึกษา ${context.academicYear} และใช้ลงทะเบียนจริงไม่ได้\n` : '');
+            + AcademicStatus.lines(result.metadata || result.courses.find(course => course.reference)?.metadata).join('\n');
         if (!await window.confirmAppAction(`ยืนยันเพิ่มรายวิชาในชั้นปี ${context.yearLevel} ภาคเรียน ${context.semester}\nปีการศึกษา ${context.academicYear}\n${notice}\n${preview}`)) return false;
         if (!unchanged()) throw new Error('ตารางหรือบริบทเปลี่ยนไปแล้ว กรุณาตรวจสอบใหม่');
         selectedCoursesData.push(...rows);
@@ -142,28 +140,23 @@ function aiAcademicYearChoices(terms, semester) {
     const choices = published.map(year => ({ year, label: `${year}` }));
     const latest = Math.max(...terms.map(term => term.academicYear));
     if (Number.isInteger(latest) && !published.includes(latest)) {
-        const reference = published.filter(year => year < latest).at(-1);
-        choices.push({ year: latest, label: reference
-            ? `${latest} (ยังไม่ประกาศตาราง ใช้เวลาอ้างอิงปี ${reference})` : `${latest} (ยังไม่ประกาศตาราง)` });
+        choices.push({ year: latest, label: `${latest} (ยังไม่พบข้อมูลเปิดสอน)` });
     }
     return choices;
 }
 
 // Offerings depend on the academic year, which a curriculum plan does not carry.
 async function askAIAcademicYear(semester) {
-    const response = await fetch(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/terms`);
-    const result = await response.json().catch(() => null);
-    if (!response.ok || result?.status !== 'success' || !Array.isArray(result.terms)) {
-        throw new Error(result?.error || 'โหลดปีการศึกษาจาก Oracle ไม่สำเร็จ กรุณาลองใหม่');
-    }
+    const result = await requestAcademic(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/terms`);
     const choices = aiAcademicYearChoices(result.terms, semester);
-    if (!choices.length) throw new Error(`Oracle ยังไม่มีข้อมูลกลุ่มเรียนของภาคเรียนที่ ${semester}`);
+    if (!choices.length) throw new Error(AcademicStatus.message({ ...result.metadata,
+        dataStatus: result.metadata?.coverageChecked ? 'NOT_FOUND' : result.metadata?.dataStatus, targetSemester: semester }));
     const fallback = choices.at(-1).year;
     const answer = await window.chooseAppOption(`เลือกปีการศึกษา (ภาคเรียนที่ ${semester})`,
         choices.map(choice => ({ value: choice.year, label: choice.label })), fallback);
     if (answer === null) return null;
     const value = Number(answer.trim().replace(/[๐-๙]/g, digit => String(digit.charCodeAt(0) - '๐'.charCodeAt(0))));
-    if (!choices.some(choice => choice.year === value)) throw new Error('กรุณาเลือกปีการศึกษาจากรายการที่มีข้อมูลใน Oracle');
+    if (!choices.some(choice => choice.year === value)) throw new Error('กรุณาเลือกปีการศึกษาจากรายการ');
     return value;
 }
 

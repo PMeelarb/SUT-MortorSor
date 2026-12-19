@@ -7,7 +7,9 @@ window.setupCustomCourseAutocomplete = function() {
 
     if (!searchInput || !dropdown) return;
 
-    searchInput.addEventListener('input', function(e) {
+    let searchVersion = 0;
+    searchInput.addEventListener('input', async function(e) {
+        const request = ++searchVersion;
         const keyword = e.target.value.toLowerCase().trim();
         
         if (!keyword) {
@@ -15,6 +17,15 @@ window.setupCustomCourseAutocomplete = function() {
             return;
         }
 
+        dropdown.style.display = 'none';
+        let catalog;
+        let lookupError;
+        try {
+            catalog = await getMasterCourseCatalog();
+        } catch (error) {
+            lookupError = error;
+        }
+        if (request !== searchVersion) return;
         let combinedCourses = [];
         let seenCodes = new Set();
         
@@ -32,15 +43,19 @@ window.setupCustomCourseAutocomplete = function() {
         }).slice(0, 15);
 
         if (matched.length === 0) {
-            dropdown.innerHTML = '<div style="padding: 15px; text-align: center; color: #9ca3af; font-size: 13px;">ไม่พบรายวิชานี้ในระบบ...<br>กรุณาพิมพ์ข้อมูลฝั่งขวาด้วยตัวเอง</div>';
+            const message = document.createElement('div');
+            message.className = 'catalog-empty';
+            message.textContent = (lookupError?.message || AcademicStatus.catalogMiss(catalog?.metadata
+                || { dataStatus: 'COURSE_ONLY' })) + ' กรอกข้อมูลรายวิชาด้วยตนเองได้';
+            dropdown.replaceChildren(message);
             dropdown.style.display = 'block';
             return;
         }
 
         dropdown.innerHTML = matched.map(c => `
-            <div class="autocomplete-item" data-code="${c.COURSECODE}" data-sec="${c.SECTION || '1'}" style="padding: 12px 15px; cursor: pointer; border-bottom: 1px solid #e5e7eb; font-size: 13px; color: #374151; text-align: left; transition: 0.2s;">
-                <strong style="color: #111; display: block; margin-bottom: 4px;">${window.formatCourseCodeDisplay(c.COURSECODE)} ${c.SECTION && c.SECTION !== '1' ? `(กลุ่ม ${c.SECTION})` : ''}</strong>
-                <span style="font-size: 12px; color: #6b7280;">${c.COURSENAME}</span>
+            <div class="autocomplete-item" data-code="${escapeCourseHTML(c.COURSECODE)}" data-sec="${escapeCourseHTML(c.SECTION ?? '')}" style="padding: 12px 15px; cursor: pointer; border-bottom: 1px solid #e5e7eb; font-size: 13px; color: #374151; text-align: left; transition: 0.2s;">
+                <strong style="color: #111; display: block; margin-bottom: 4px;">${escapeCourseHTML(window.formatCourseCodeDisplay(c.COURSECODE))} ${c.SECTION && c.SECTION !== '1' ? `(กลุ่ม ${escapeCourseHTML(c.SECTION)})` : ''}</strong>
+                <span style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(c.COURSENAME)}</span>
             </div>
         `).join('');
 
@@ -59,13 +74,14 @@ window.setupCustomCourseAutocomplete = function() {
 
     document.addEventListener('click', function(e) {
         if (!searchInput.contains(e.target) && !dropdown.contains(e.target)) {
+            searchVersion++;
             dropdown.style.display = 'none';
         }
     });
 };
 
 window.selectCustomCourse = function(courseCode, section) {
-    let course = allCourses.find(c => c.COURSECODE === courseCode && String(c.SECTION || '1') === String(section));
+    let course = allCourses.find(c => c.COURSECODE === courseCode && String(c.SECTION ?? '') === String(section ?? ''));
     if (!course) course = masterCourses.find(c => c.COURSECODE === courseCode);
     if (!course) return;
 

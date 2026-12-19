@@ -25,7 +25,7 @@ function updateSelectedCoursesCart() {
                 times: c.no_time ? [] : [`${c.day} ${formatScheduleHour(c.start)}-${formatScheduleHour(c.end)}`],
                 custom_mid_text: c.custom_mid_text, custom_fin_text: c.custom_fin_text,
                 reference: c.reference === true, sourceAcademicYear: c.sourceAcademicYear, sourceSemester: c.sourceSemester,
-                academicYear: c.academicYear, interestOnly: c.interestOnly === true
+                academicYear: c.academicYear, metadata: c.metadata, interestOnly: c.interestOnly === true
             };
         } else {
             uniqueCourses[pureCode].ids.push(c.id);
@@ -59,9 +59,10 @@ function updateSelectedCoursesCart() {
         
         const nameEN = foundCourse.COURSENAME_ENG || course.name; 
         const timeString = course.times.length > 0 ? course.times.join(', ')
-            : (course.interestOnly ? 'ไม่มีข้อมูลเวลาเรียนที่ตรวจสอบได้ (วิชาที่สนใจ ยังไม่วางลงตาราง)' : 'ไม่มีข้อมูลเวลาเรียน (กำหนดเอง)');
+            : (course.interestOnly ? AcademicStatus.message(course.metadata || { dataStatus: 'COURSE_ONLY' }) + ' (วิชาที่สนใจ)' : 'ไม่มีข้อมูลเวลาเรียน (กำหนดเอง)');
         const dataNote = course.reference
-            ? `จำลอง — เวลาอ้างอิงจากปี ${course.sourceAcademicYear ?? '?'} เทอม ${course.sourceSemester ?? '?'} ยังไม่ยืนยันเวลาเปิดสอนปี ${course.academicYear ?? '?'}`
+            ? AcademicStatus.message({ ...course.metadata, dataStatus: 'HISTORICAL_REFERENCE',
+                sourceAcademicYear: course.sourceAcademicYear, sourceSemester: course.sourceSemester })
             : '';
         const idsString = course.ids.join(',');
 
