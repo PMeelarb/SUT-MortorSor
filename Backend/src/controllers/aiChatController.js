@@ -6,6 +6,9 @@ const { cleanTitle, validThreadId } = require('../services/chatHistory');
 
 const CONVERSATION_TTL = 30 * 60 * 1000;
 const MAX_CONVERSATIONS = 500;
+// The answer waits at most this long for its save; the page gives up after 60 seconds.
+const SAVE_TIMEOUT = 8000;
+const TITLE_WAIT = 3000;
 
 function sendAdvisorError(res, error) {
     if (error instanceof AdvisorError) {
@@ -30,18 +33,30 @@ function sendAdvisorError(res, error) {
     });
 }
 
+// A slow AI title must not use up the time for saving: name the topic after the question instead.
+async function titleInTime(title, question) {
+    let timer;
+    const late = new Promise(resolve => { timer = setTimeout(resolve, TITLE_WAIT, ''); });
+    try {
+        return await Promise.race([title, late]) || cleanTitle(question);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 // Saves one question and reply to a chat topic. A failed save never hides the AI answer:
 // the reply goes out with history.saved = false and the page says the save failed.
-async function saveExchange(history, authorization, { threadId, title, question, answer }) {
+async function saveExchange(history, authorization, { threadId, title, question, answer, timeout }) {
     let id = threadId;
     let created;
+    const signal = AbortSignal.timeout(timeout);
     try {
         const context = answer.conversationContext || answer.context;
         if (!id) {
-            created = await history.createThread(authorization, { title: await title, context });
+            created = await history.createThread(authorization, { title: await titleInTime(title, question), context, signal });
             id = created.id;
         }
-        await history.appendExchange(authorization, id, { question, answer, context });
+        await history.appendExchange(authorization, id, { question, answer, context, signal });
         return { saved: true, threadId: id, ...(created ? { title: created.title, created: true } : {}) };
     } catch (error) {
         console.warn('[ai-history] SAVE_FAILED', typeof error?.code === 'string' ? error.code : 'unknown');
@@ -51,7 +66,7 @@ async function saveExchange(history, authorization, { threadId, title, question,
 }
 
 function createAIChatController(advisor, readProfile = async () => ({ status: 'sign_in_required' }), options = {}) {
-    const { history, titleFor } = options;
+    const { history, titleFor, saveTimeout = SAVE_TIMEOUT } = options;
     const conversations = new Map();
     const handle = method => async (req, res) => {
         try {
@@ -63,13 +78,14 @@ function createAIChatController(advisor, readProfile = async () => ({ status: 's
             }
             const identity = await readProfile(authorization);
             res.set?.('Cache-Control', 'no-store');
-            // History is kept only for verified students who ask for it.
-            const saving = Boolean(history) && req.body?.saveHistory === true && identity.status === 'verified';
+            // Kept for signed-in students who ask for it. A missing or unreadable profile does not
+            // stop the save: Supabase checks the student's own token on every write.
+            const saving = Boolean(history) && req.body?.saveHistory === true && identity.status !== 'sign_in_required';
             const question = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
             // Name a new topic while the answer is being prepared. No AI title: use the question.
             const title = saving && !threadId
                 ? Promise.resolve().then(() => titleFor ? titleFor(question) : '').catch(() => '')
-                    .then(value => cleanTitle(value) || cleanTitle(question))
+                    .then(cleanTitle)
                 : null;
             const requestedId = req.body?.conversationId;
             const tracked = req.body?.trackConversation === true;
@@ -89,7 +105,7 @@ function createAIChatController(advisor, readProfile = async () => ({ status: 's
                 conversations.set(conversationId, { owner, state: conversationState, expiresAt: Date.now() + CONVERSATION_TTL });
             }
             const saved = saving && typeof answer.reply === 'string' && answer.reply.trim()
-                ? await saveExchange(history, authorization, { threadId, title, question, answer }) : null;
+                ? await saveExchange(history, authorization, { threadId, title, question, answer, timeout: saveTimeout }) : null;
             res.json({ ...answer, profileStatus: identity.status, ...(tracked ? { conversationId: conversationId || null } : {}),
                 ...(saved ? { history: saved } : {}) });
         } catch (error) {

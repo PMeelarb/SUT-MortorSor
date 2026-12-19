@@ -225,7 +225,7 @@ function showAIHistoryResult(bubble, saved) {
         if (saved.code === 'THREAD_NOT_FOUND') aiThreadId = null;
         addAIHistoryNote(bubble, saved.code === 'THREAD_NOT_FOUND'
             ? 'หัวข้อนี้ถูกลบไปแล้ว ข้อความนี้จึงไม่ถูกบันทึก ข้อความถัดไปจะเริ่มหัวข้อใหม่'
-            : 'บันทึกประวัติแชตไม่สำเร็จ ข้อความนี้จะไม่อยู่ในประวัติ');
+            : 'บันทึกประวัติแชตไม่สำเร็จ ข้อความนี้อาจไม่อยู่ในประวัติ');
     }
     window.onAIThreadSaved?.(saved);
 }
@@ -249,6 +249,7 @@ window.openAIThread = function(data) {
     aiThreadId = data.thread.id;
     aiConversationContext = { ...(data.thread.context || {}) };
     const personal = ['personal_profile', 'personal_greeting'];
+    if (data.olderOmitted) appendAIChatMessage('หัวข้อนี้ยาวมาก จึงแสดงเฉพาะข้อความล่าสุด');
     for (const message of data.messages) {
         if (message.role === 'user') {
             appendAIChatMessage(message.content, true);
@@ -286,13 +287,14 @@ window.sendAIMessage = async function() {
     window.onAIMessageSent?.();
     const loading = appendAIChatMessage('SUT AI Advisor กำลังตอบ…');
     aiChatPending = true;
+    // Signed-in students keep their chat as a topic; others chat without saving.
+    const saveHistory = Boolean(typeof verifiedStudentSession !== 'undefined' && verifiedStudentSession?.userId);
     try {
         const plannerSource = window.getPlanSource?.();
         const result = await window.requestAIChat({
             message, context: aiConversationContext, history: priorHistory, selectedSemester: scheduled.semester, presentation: 'conversation',
             trackConversation: true, ...(aiConversationId ? { conversationId: aiConversationId } : {}),
-            // Signed-in students keep their chat as a topic; others chat without saving.
-            saveHistory: Boolean(typeof verifiedStudentSession !== 'undefined' && verifiedStudentSession?.userId),
+            saveHistory,
             ...(aiThreadId ? { threadId: aiThreadId } : {}),
             selectedCourseIds: typeof selectedCoursesData === 'undefined' ? [] : selectedCoursesData.map(course => course.code).filter(Boolean),
             ...(window.planTerm?.academicYear ? { selectedAcademicYear: window.planTerm.academicYear } : {}),
@@ -318,7 +320,8 @@ window.sendAIMessage = async function() {
         }
         const bubble = appendAIChatMessage(result.reply);
         renderAIReplyDetails(bubble, result);
-        showAIHistoryResult(bubble, result.history);
+        // No save result means the Backend did not see a valid sign-in.
+        showAIHistoryResult(bubble, result.history || (saveHistory ? { saved: false } : null));
         if (matchesView && Array.isArray(result.actions) && result.actions.length) {
             const button = document.createElement('button');
             button.type = 'button';

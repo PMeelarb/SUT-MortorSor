@@ -1018,3 +1018,15 @@ test('chat history: a topic cannot be opened or replaced while a reply is pendin
     await pending;
     assert.equal(sandbox.isAIChatBusy(), false);
 });
+
+test('chat history: the page says so when a signed-in chat was not saved, and when old messages are left out', async () => {
+    const { sandbox, elements } = browser();
+    sandbox.verifiedStudentSession = { userId: 'user-1', studentId: 'B6700001' };
+    sandbox.requestAIChat = async () => ({ reply: 'ตอบ', context: { ...context } });
+    elements.get('ai-msg-input').value = 'คำถาม';
+    await sandbox.sendAIMessage();
+    assert.match(allText(elements.get('ai-chat-history').children.at(-1)), /บันทึกประวัติแชตไม่สำเร็จ/);
+    assert.equal(sandbox.openAIThread({ olderOmitted: true, thread: { id: THREAD, title: 'x', context: {} }, messages: [{ role: 'user', content: 'ล่าสุด' }] }), true);
+    assert.match(allText(elements.get('ai-chat-history')), /แสดงเฉพาะข้อความล่าสุด/);
+    assert.deepEqual(sandbox.chatHistoryContext.map(item => item.content), ['ล่าสุด']);
+});

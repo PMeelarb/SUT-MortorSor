@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const express = require('express');
 const { createAIChatController } = require('../src/controllers/aiChatController');
 const { createChatHistoryStore, createChatHistoryHandlers, cleanTitle, cleanContext, replyDetails } = require('../src/services/chatHistory');
@@ -15,10 +18,12 @@ function fakeSupabase() {
     let nextThread = 1;
     let calls = 0;
     let down = false;
+    let slow = false;
     const reply = (status, body) => Response.json(body, { status });
     const fetcher = async (url, options) => {
         calls++;
         if (down) throw new Error('network');
+        if (slow) await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
         assert.equal(url.origin, 'https://fixture.supabase.co');
         assert.equal(options.headers.apikey, 'sb_publishable_fixture');
         const owner = tokens.get(options.headers.Authorization);
@@ -54,19 +59,23 @@ function fakeSupabase() {
         if (url.pathname === '/rest/v1/ai_chat_messages') {
             if (options.method === 'POST') {
                 if (body.some(row => !mine.some(thread => thread.id === row.thread_id))) return reply(409, { code: '23503' });
+                // Same limit as the table check: jsonb can be larger than the JSON text.
+                if (body.some(row => JSON.stringify(row.details).length > 50000)) return reply(400, { code: '23514' });
                 messages.push(...body.map(row => ({ ...row, user_id: owner })));
                 return new Response(null, { status: 201 });
             }
             const threadId = params.get('thread_id').replace(/^eq\./, '');
-            return reply(200, messages.filter(row => row.user_id === owner && row.thread_id === threadId)
+            const found = messages.filter(row => row.user_id === owner && row.thread_id === threadId);
+            if (params.get('order') === 'id.desc') found.reverse();
+            return reply(200, found.slice(0, Number(params.get('limit')))
                 .map(({ role, content, details }) => ({ role, content, details })));
         }
         return reply(404, {});
     };
-    return { fetcher, threads, messages, calls: () => calls, setDown: value => { down = value; } };
+    return { fetcher, threads, messages, calls: () => calls, setDown: value => { down = value; }, setSlow: value => { slow = value; } };
 }
 
-async function startServer(t, { titleFor } = {}) {
+async function startServer(t, { titleFor, saveTimeout, profileStatus, cards } = {}) {
     const supabase = fakeSupabase();
     const store = createChatHistoryStore({ url: 'https://fixture.supabase.co', publicKey: 'sb_publishable_fixture', fetcher: supabase.fetcher });
     const asked = [];
@@ -74,15 +83,15 @@ async function startServer(t, { titleFor } = {}) {
         chat: async body => {
             asked.push(body);
             return { reply: `ตอบ: ${body.message}`, context: { faculty: 'F', major: 'M', yearLevel: 2, semester: 2 },
-                academicDetails: { cards: [{ code: 'TEST1001', name: 'Fixture', credits: 3 }] }, sources: [{ id: 'oracle-plan', label: 'แผน' }],
+                academicDetails: { cards: cards || [{ code: 'TEST1001', name: 'Fixture', credits: 3 }] }, sources: [{ id: 'oracle-plan', label: 'แผน' }],
                 outcome: 'grounded', conversationState: { currentIntent: 'study_plan' } };
         }
     };
-    const readProfile = async authorization => tokens.has(authorization)
+    const readProfile = async authorization => profileStatus ? { status: profileStatus } : tokens.has(authorization)
         ? { status: 'verified', userId: tokens.get(authorization), profile: {} } : { status: 'sign_in_required' };
     const titles = [];
     const controller = createAIChatController(advisor, readProfile, {
-        history: store,
+        history: store, saveTimeout,
         titleFor: titleFor || (async question => { titles.push(question); return '  "แผนปี 2 เทอม 2"\n'; })
     });
     const handlers = createChatHistoryHandlers(store);
@@ -203,4 +212,70 @@ test('titles, stored context and reply details are cleaned and size-limited', ()
     assert.deepEqual(cleanContext(null), {});
     assert.equal(replyDetails({ reply: 'x' }), null);
     assert.deepEqual(replyDetails({ reply: 'x', sources: [{ label: 'y'.repeat(70000) }] }), { omitted: true });
+});
+
+test('a chat is saved even when the profile is missing or cannot be read', async t => {
+    for (const profileStatus of ['profile_not_found', 'database_unavailable']) {
+        const { supabase, chat } = await startServer(t, { profileStatus });
+        const result = await chat('chat-a', { message: 'คำถาม' });
+        assert.equal(result.body.history.saved, true, profileStatus);
+        assert.equal(supabase.messages.length, 2);
+        // Supabase still checks the token itself.
+        assert.equal((await chat('expired', { message: 'คำถาม' })).body.history.saved, false);
+        assert.equal(supabase.messages.length, 2);
+    }
+});
+
+test('a slow save is given up so the answer still arrives', async t => {
+    const { supabase, chat } = await startServer(t, { saveTimeout: 50 });
+    supabase.setSlow(true);
+    const started = Date.now();
+    const result = await chat('chat-a', { message: 'คำถาม' });
+    assert.equal(result.body.reply, 'ตอบ: คำถาม');
+    assert.equal(result.body.history.saved, false);
+    assert.ok(Date.now() - started < 3000);
+});
+
+test('a very long topic opens with its newest messages', async t => {
+    const { supabase, chat, call } = await startServer(t);
+    const { threadId } = (await chat('chat-a', { message: 'แรก' })).body.history;
+    assert.equal((await call('GET', `/api/ai/threads/${threadId}`, 'chat-a')).body.olderOmitted, undefined);
+    for (let index = 0; index < 400; index++) {
+        supabase.messages.push({ thread_id: threadId, user_id: USER_A, role: index % 2 ? 'assistant' : 'user', content: `m${index}`, details: null });
+    }
+    const opened = (await call('GET', `/api/ai/threads/${threadId}`, 'chat-a')).body;
+    assert.equal(opened.messages.length, 400);
+    assert.equal(opened.messages[0].content, 'm0');
+    assert.equal(opened.messages.at(-1).content, 'm399');
+    assert.equal(opened.olderOmitted, true);
+});
+
+test('a reply whose cards are too large for the table keeps its text', async t => {
+    const { supabase, chat } = await startServer(t, { cards: [{ name: 'x'.repeat(55000) }] });
+    const result = await chat('chat-a', { message: 'ขอทั้งหมด' });
+    assert.equal(result.body.history.saved, true);
+    assert.deepEqual(supabase.messages.map(row => [row.content, row.details]), [['ขอทั้งหมด', null], ['ตอบ: ขอทั้งหมด', { omitted: true }]]);
+});
+
+test('a topic deleted while its reply was pending does not come back to the list', () => {
+    const node = () => ({ className: '', textContent: '', children: [], style: {}, classList: { contains: () => false, toggle() {} },
+        setAttribute() {}, addEventListener() {}, append(...items) { this.children.push(...items); },
+        replaceChildren(...items) { this.children = items; }, querySelector: node, contains: () => false });
+    const nodes = {};
+    let ready;
+    const page = { getAIThreadId: () => null, matchMedia: () => ({ matches: false }) };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../Frontend/js/ai-chat-history.js'), 'utf8'), {
+        window: page, MutationObserver: class { observe() {} },
+        document: { addEventListener: (type, run) => { if (type === 'DOMContentLoaded') ready = run; },
+            querySelector: node, getElementById: id => nodes[id] ??= node(), createElement: node }
+    });
+    ready();
+    const titles = () => nodes['ai-thread-list'].children.map(item => item.children[0].textContent);
+    page.onAIThreadSaved({ saved: true, threadId: 'a', title: 'หนึ่ง' });
+    page.onAIThreadSaved({ saved: true, threadId: 'b', title: 'สอง' });
+    assert.deepEqual(titles(), ['สอง', 'หนึ่ง']);
+    page.onAIThreadSaved({ saved: false, threadId: 'a', code: 'THREAD_NOT_FOUND' });
+    assert.deepEqual(titles(), ['สอง']);
+    page.onAIThreadSaved({ saved: false, threadId: 'gone', code: 'THREAD_NOT_FOUND' });
+    assert.deepEqual(titles(), ['สอง']);
 });

@@ -2,7 +2,7 @@
 // Same methods and result shapes as academicRepository. Queries alias columns to the
 // Oracle names so the shared shaping helpers stay the single source of behaviour.
 const { AdvisorError, DAYS, creditValue, courseKey, academicMetadata, offeringMetadata,
-    MIRROR_SOURCE } = require('../services/academicData');
+    logConnectFailure, MIRROR_SOURCE } = require('../services/academicData');
 const { classLevelIds } = require('../config/academic');
 const { normalizeSource, shapeOfferings, courseFromRow, courseOfferingStatus, categoryOf, compareConditions,
     conditionParts, programInfo, MAX_PLAN_ROWS, MAX_OFFERING_ROWS, MAX_TERM_CATALOG_ROWS, MAX_CATALOG_ROWS,
@@ -64,7 +64,8 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
         let client;
         try {
             client = await pool.connect();
-        } catch {
+        } catch (error) {
+            logConnectFailure('academic-mirror', error);
             throw new AdvisorError('SOURCE_UNAVAILABLE', 'เชื่อมต่อแหล่งข้อมูลการเรียนไม่ได้ กรุณาลองใหม่', 503);
         }
         let failed = false;

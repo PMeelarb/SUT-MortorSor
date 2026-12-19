@@ -100,13 +100,20 @@ function offeringMetadata(source, context, { offerings, found, published, unavai
     return { ...metadata, targetDataStatus, references };
 }
 
+// The driver code only: messages can contain hosts, user names or SQL.
+function logConnectFailure(source, error) {
+    const code = typeof error?.code === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(error.code) ? error.code : 'timeout/unknown';
+    console.warn(`[${source}] CONNECT_FAILED`, code);
+}
+
 async function connectAcademic(database) {
     try {
         return await database.oracledb.getConnection();
-    } catch {
+    } catch (error) {
+        logConnectFailure('oracle', error);
         throw new AdvisorError('SOURCE_UNAVAILABLE', 'เชื่อมต่อแหล่งข้อมูลการเรียนไม่ได้ กรุณาลองใหม่', 503);
     }
 }
 
 module.exports = { AdvisorError, DAYS, courseKey, dayName, timeMinutes, clockTime, creditValue, completeOffering,
-    ORACLE_SOURCE, MIRROR_SOURCE, academicMetadata, offeringMetadata, connectAcademic, verifiedMeetingTimes };
+    ORACLE_SOURCE, MIRROR_SOURCE, academicMetadata, offeringMetadata, connectAcademic, logConnectFailure, verifiedMeetingTimes };

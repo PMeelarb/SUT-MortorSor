@@ -94,3 +94,16 @@ test('mirror refuses class levels that the undergraduate snapshot does not conta
     assert.throws(() => createMirrorRepository(pool, { levelIds: [1, 4] }), /CLASS_LEVEL_IDS=1/);
     assert.throws(() => createMirrorRepository(pool, { levelIds: [2] }), /CLASS_LEVEL_IDS=1/);
 });
+
+test('a failed connection logs its code but never its message', async t => {
+    const logged = [];
+    t.mock.method(console, 'warn', (...parts) => logged.push(parts.join(' ')));
+    const fail = error => ({ connect: async () => { throw error; } });
+    const secret = 'password authentication failed for user secret-user';
+    for (const error of [Object.assign(new Error(secret), { code: '28P01' }), new Error(secret)]) {
+        await assert.rejects(createMirrorRepository(fail(error), { levelIds: [1] }).readTerms(), { code: 'SOURCE_UNAVAILABLE' });
+    }
+    const oracle = { oracledb: { getConnection: async () => { throw Object.assign(new Error(secret), { code: 'ORA-01017' }); } } };
+    await assert.rejects(createRepository(oracle, {}).readCourseCatalog(), { code: 'SOURCE_UNAVAILABLE' });
+    assert.deepEqual(logged, ['[academic-mirror] CONNECT_FAILED 28P01', '[academic-mirror] CONNECT_FAILED timeout/unknown', '[oracle] CONNECT_FAILED ORA-01017']);
+});

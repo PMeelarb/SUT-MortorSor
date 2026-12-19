@@ -132,6 +132,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Called by ai-chat.js after each reply that was (or was meant to be) saved.
     window.onAIThreadSaved = saved => {
         if (!saved?.threadId) return render();
+        if (saved.code === 'THREAD_NOT_FOUND') {
+            threads = threads.filter(thread => thread.id !== saved.threadId);
+            return render();
+        }
         const existing = threads.find(thread => thread.id === saved.threadId);
         threads = [existing || { id: saved.threadId, title: saved.title || 'แชตใหม่' },
             ...threads.filter(thread => thread.id !== saved.threadId)];

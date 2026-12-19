@@ -38,7 +38,7 @@ async function requestAcademic(url, scope) {
     return result;
 }
 
-async function requestAIEndpoint(path, payload, token, method = payload === undefined ? 'GET' : 'POST') {
+async function requestAIEndpoint(path, payload, token, method = payload === undefined ? 'GET' : 'POST', timeout = 30000) {
     let response;
     try {
         const url = new URL(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}${path}`);
@@ -53,7 +53,7 @@ async function requestAIEndpoint(path, payload, token, method = payload === unde
                 ...(token ? { Authorization: `Bearer ${token}` } : {})
             },
             ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-            signal: AbortSignal.timeout(30000),
+            signal: AbortSignal.timeout(timeout),
             redirect: 'error',
             cache: 'no-store'
         });
@@ -95,7 +95,8 @@ window.requestAITranscription = async (audio, signal) => {
     }
     return result;
 };
-window.requestAIChat = async payload => requestAIEndpoint('/api/aichat', payload, await getAdvisorAccessToken());
+// A reply can need two model calls, then up to 8 seconds to save.
+window.requestAIChat = async payload => requestAIEndpoint('/api/aichat', payload, await getAdvisorAccessToken(), 'POST', 60000);
 window.requestAIProfile = async () => requestAIEndpoint('/api/ai/profile', undefined, await getAdvisorAccessToken());
 window.validateAICourses = payload => requestAIEndpoint('/api/ai/courses/validate', payload);
 // Saved chat topics need a signed-in student; without a token the Backend answers 401.

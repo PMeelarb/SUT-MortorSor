@@ -9,7 +9,8 @@ const MAX_TITLE = 80;
 const MAX_CONTENT = 8000;
 const MAX_DETAILS_BYTES = 60000;
 const MAX_CONTEXT_BYTES = 4000;
-const LIST_LIMIT = 50;
+// Supabase returns at most 1000 rows per request by default.
+const LIST_LIMIT = 1000;
 const MESSAGE_LIMIT = 400;
 
 function historyError(status, code, message) {
@@ -58,14 +59,15 @@ function clip(text) {
 function createChatHistoryStore({ url, publicKey, fetcher = fetch }) {
     const config = validateSupabaseConfig(url, publicKey);
 
-    async function request(authorization, path, { method = 'GET', body, prefer } = {}) {
+    async function request(authorization, path, { method = 'GET', body, prefer, signal } = {}) {
         const token = /^Bearer ([A-Za-z0-9._-]{1,8192})$/i.exec(authorization || '')?.[1];
         if (!token) throw signIn();
         if (config.error) throw unavailable();
         let response;
         try {
             response = await fetcher(new URL(path, config.origin), {
-                method, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+                method, redirect: 'error', cache: 'no-store',
+                signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]),
                 headers: { apikey: config.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
                     ...(prefer ? { Prefer: prefer } : {}) },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -77,6 +79,8 @@ function createChatHistoryStore({ url, publicKey, fetcher = fetch }) {
         if ([401, 403].includes(response.status)) throw signIn();
         // 23503: the topic does not exist for this user (deleted, or someone else's).
         if (response.status === 409 && result?.code === '23503') throw notFound();
+        // 23514: a table size check refused the row.
+        if (response.status === 400 && result?.code === '23514') throw Object.assign(unavailable(), { code: 'HISTORY_TOO_LARGE' });
         if (!response.ok) throw unavailable();
         return result;
     }
@@ -97,15 +101,18 @@ function createChatHistoryStore({ url, publicKey, fetcher = fetch }) {
         const [thread] = rows(await request(authorization,
             `/rest/v1/ai_chat_threads?select=id,title,context&id=eq.${id}`));
         if (!thread) throw notFound();
-        const messages = rows(await request(authorization,
-            `/rest/v1/ai_chat_messages?select=role,content,details&thread_id=eq.${id}&order=id.asc&limit=${MESSAGE_LIMIT}`));
+        // Newest first, so a very long topic loses its oldest messages; one extra row shows there are more.
+        const newest = rows(await request(authorization,
+            `/rest/v1/ai_chat_messages?select=role,content,details&thread_id=eq.${id}&order=id.desc&limit=${MESSAGE_LIMIT + 1}`));
+        const messages = newest.slice(0, MESSAGE_LIMIT).reverse();
         return { thread: { id: thread.id, title: thread.title, context: cleanContext(thread.context) },
+            ...(newest.length > MESSAGE_LIMIT ? { olderOmitted: true } : {}),
             messages: messages.filter(item => ['user', 'assistant'].includes(item.role) && typeof item.content === 'string') };
     }
 
-    async function createThread(authorization, { title, context }) {
+    async function createThread(authorization, { title, context, signal }) {
         const [thread] = rows(await request(authorization, '/rest/v1/ai_chat_threads?select=id,title', {
-            method: 'POST', prefer: 'return=representation',
+            method: 'POST', prefer: 'return=representation', signal,
             body: { title: cleanTitle(title).slice(0, MAX_TITLE) || 'แชตใหม่', context: cleanContext(context) }
         }));
         if (!validThreadId(thread?.id)) throw unavailable();
@@ -113,17 +120,25 @@ function createChatHistoryStore({ url, publicKey, fetcher = fetch }) {
     }
 
     // Messages first: a missing topic fails here (THREAD_NOT_FOUND) before the topic is touched.
-    async function appendExchange(authorization, id, { question, answer, context }) {
+    async function appendExchange(authorization, id, { question, answer, context, signal }) {
         if (!validThreadId(id)) throw notFound();
-        await request(authorization, '/rest/v1/ai_chat_messages', {
-            method: 'POST', prefer: 'return=minimal',
+        const insert = details => request(authorization, '/rest/v1/ai_chat_messages', {
+            method: 'POST', prefer: 'return=minimal', signal,
             body: [
                 { thread_id: id, role: 'user', content: clip(question), details: null },
-                { thread_id: id, role: 'assistant', content: clip(answer.reply), details: replyDetails(answer) }
+                { thread_id: id, role: 'assistant', content: clip(answer.reply), details }
             ]
         });
+        const details = replyDetails(answer);
+        try {
+            await insert(details);
+        } catch (error) {
+            // jsonb takes more room than the JSON text measured above: keep the words, drop the cards.
+            if (error.code !== 'HISTORY_TOO_LARGE' || !details || details.omitted) throw error;
+            await insert({ omitted: true });
+        }
         await request(authorization, `/rest/v1/ai_chat_threads?id=eq.${id}`, {
-            method: 'PATCH', prefer: 'return=minimal',
+            method: 'PATCH', prefer: 'return=minimal', signal,
             body: { context: cleanContext(context), updated_at: new Date().toISOString() }
         });
     }
