@@ -72,6 +72,29 @@ async function requestAIEndpoint(path, payload, token, method = payload === unde
     return result;
 }
 
+// Sends one voice recording and returns { text }. Abort the signal to cancel.
+window.requestAITranscription = async (audio, signal) => {
+    const token = await getAdvisorAccessToken();
+    if (!token) throw new Error('กรุณาเข้าสู่ระบบก่อนใช้ไมโครโฟน');
+    let response;
+    try {
+        const url = new URL(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/ai/transcribe`);
+        const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if ((!localHttp && url.protocol !== 'https:') || url.username || url.password) throw new Error('Voice input requires HTTPS');
+        response = await fetch(url.href, {
+            method: 'POST', body: audio, redirect: 'error', cache: 'no-store',
+            headers: { 'Content-Type': audio.type, Authorization: `Bearer ${token}` },
+            signal: AbortSignal.any([signal, AbortSignal.timeout(75000)])
+        });
+    } catch {
+        throw new Error('ส่งเสียงไปแปลงเป็นข้อความไม่สำเร็จ กรุณาลองใหม่');
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== 'success' || typeof result.text !== 'string') {
+        throw new Error(typeof result?.error === 'string' ? result.error : 'แปลงเสียงเป็นข้อความไม่สำเร็จ กรุณาลองใหม่');
+    }
+    return result;
+};
 window.requestAIChat = async payload => requestAIEndpoint('/api/aichat', payload, await getAdvisorAccessToken());
 window.requestAIProfile = async () => requestAIEndpoint('/api/ai/profile', undefined, await getAdvisorAccessToken());
 window.validateAICourses = payload => requestAIEndpoint('/api/ai/courses/validate', payload);

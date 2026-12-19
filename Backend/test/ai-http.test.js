@@ -42,6 +42,7 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
         return app;
     };
     expressFactory.json = express.json;
+    expressFactory.raw = express.raw;
     let providerCalls = 0;
     let providerUnavailable = false;
     class MockOpenAI {

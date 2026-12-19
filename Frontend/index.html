@@ -16,44 +16,12 @@
         .course-search-box { width: 100%; padding: 12px 15px; border: 1px solid #d1d5db; border-radius: 8px; margin-bottom: 15px; outline: none; font-family: 'Prompt', sans-serif; box-sizing: border-box; }
         .course-search-box:focus { border-color: #F05A28; }
 
-
-        /* ==========================================
-           สไตล์หน้าต่างสั่งงานด้วยเสียงแบบล้ำๆ (Gemini Style)
-           ========================================== */
-        #voice-overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(8px);
-            display: none; flex-direction: column; align-items: center; justify-content: center;
-            z-index: 100;
-        }
-        .gemini-mic-orb {
-            width: 80px; height: 80px; border-radius: 50%;
-            background: linear-gradient(135deg, #4285f4, #ea4335, #fbbc05, #34a853);
-            background-size: 300% 300%;
-            display: flex; align-items: center; justify-content: center;
-            color: white; font-size: 35px; cursor: pointer;
-            animation: gemini-glow 1.5s ease-in-out infinite alternate, gemini-gradient 4s ease infinite;
-            box-shadow: 0 0 20px rgba(66, 133, 244, 0.4);
-        }
-        @keyframes gemini-glow {
-            0% { transform: scale(0.95); box-shadow: 0 0 20px rgba(66,133,244,0.4); }
-            100% { transform: scale(1.15); box-shadow: 0 0 40px rgba(234,67,53,0.6), 0 0 60px rgba(66,133,244,0.3); }
-        }
-        @keyframes gemini-gradient {
-            0% { background-position: 0% 50%; }
-            50% { background-position: 100% 50%; }
-            100% { background-position: 0% 50%; }
-        }
-        .voice-text-display {
-            margin-top: 30px; font-size: 20px; font-weight: 500; color: #1f2937;
-            text-align: center; max-width: 85%; line-height: 1.5; min-height: 30px;
-        }
-        
     </style>
     <link rel="stylesheet" href="interface.css">
     <link rel="stylesheet" href="notifications.css">
     <link rel="stylesheet" href="grade-calculator.css">
     <link rel="stylesheet" href="ai-chat-history.css">
+    <link rel="stylesheet" href="voice-input.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body class="app-shell" inert>
@@ -104,14 +72,6 @@
     <!-- 2. กล่อง AI ด้านล่าง -->
     <div class="ai-chat-section">
         
-        <div id="voice-overlay">
-            <div class="gemini-mic-orb" onclick="window.toggleVoiceRecognition()">
-                <i class="fa-solid fa-microphone"></i>
-            </div>
-            <div id="voice-interim-text" class="voice-text-display">กำลังฟัง...</div>
-            <div style="margin-top: 15px; font-size: 13px; color: #9ca3af;">(คลิกที่วงกลมสีๆ เพื่อหยุดฟัง)</div>
-        </div>
-        
         <div class="advisor-header">
             <div class="advisor-identity">
                 <span class="advisor-icon"><i class="fa-solid fa-robot" aria-hidden="true"></i></span>
@@ -149,8 +109,17 @@
         
         <!-- ช่องพิมพ์ข้อความแบบมีปุ่มไมค์ -->
         <div class="advisor-input">
-            <div class="advisor-composer">
-                <input type="text" id="ai-msg-input" aria-label="ข้อความถึง AI Advisor" placeholder="ถามเรื่องการเรียน…" onkeypress="if(event.key === 'Enter') window.sendAIMessage()">
+            <div class="advisor-composer" id="ai-composer" data-voice="idle">
+                <canvas id="voice-wave" aria-hidden="true" hidden></canvas>
+                <textarea id="ai-msg-input" rows="1" aria-label="ข้อความถึง AI Advisor" placeholder="ถามเรื่องการเรียน…"></textarea>
+
+                <!-- ปุ่มตอนพูด: ยกเลิก / พูดเสร็จ -->
+                <button type="button" id="voice-cancel" onclick="window.cancelVoiceInput()" aria-label="ยกเลิกเสียงพูด" title="ยกเลิกเสียงพูด" hidden>
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+                <button type="button" id="voice-finish" onclick="window.toggleVoiceRecognition()" aria-label="พูดเสร็จแล้ว" title="พูดเสร็จแล้ว" hidden>
+                    <i class="fa-solid fa-check" aria-hidden="true"></i>
+                </button>
                 
                 <!-- ปุ่มไมโครโฟน -->
                 <button type="button" id="btn-mic-ai" onclick="window.toggleVoiceRecognition()" aria-label="กดเพื่อพูด" title="กดเพื่อพูด">
@@ -158,10 +127,11 @@
                 </button>
 
                 <!-- ปุ่มส่งข้อความ -->
-                <button type="button" class="advisor-send" onclick="window.sendAIMessage()" aria-label="ส่งข้อความ" title="ส่งข้อความ">
+                <button type="button" id="btn-ai-send" class="advisor-send" onclick="window.sendAIMessage()" aria-label="ส่งข้อความ" title="ส่งข้อความ">
                     <i class="fa-solid fa-arrow-up" style="font-size: 12px;"></i>
                 </button>
             </div>
+            <p id="voice-status" role="status"></p>
         </div>
 
     </div>

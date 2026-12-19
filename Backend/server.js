@@ -13,6 +13,7 @@ const { createAIChatController } = require('./src/controllers/aiChatController')
 const { AdvisorError } = require('./src/services/academicData');
 const { createAdvisorProfileReader } = require('./src/services/advisorProfile');
 const { createGradeStorage, createGradeHandlers } = require('./src/services/gradeStorage');
+const { AUDIO_TYPES, MAX_AUDIO_BYTES, createTranscriber, createTranscribeHandler } = require('./src/services/speechToText');
 const { createChatHistoryStore, createChatHistoryHandlers } = require('./src/services/chatHistory');
 
 const app = express();
@@ -20,12 +21,18 @@ const PORT = process.env.PORT || 3000;
 
 app.use(cors()); 
 app.use('/api/grades', express.json({ limit: '1mb' }));
+app.use('/api/ai/transcribe', express.raw({ type: Object.keys(AUDIO_TYPES), limit: MAX_AUDIO_BYTES }));
 app.use(express.json()); 
 app.use((error, req, res, next) => {
     if (req.path.toLowerCase().replace(/\/$/, '') === '/api/grades') {
         const status = [400, 413, 415].includes(error.status) ? error.status : 400;
         return res.set('Cache-Control', 'no-store').status(status).json({
             status: 'error', code: 'INVALID_GRADES', error: 'ไม่สามารถอ่านคำขอบันทึกเกรดได้ กรุณาตรวจรูปแบบและขนาดข้อมูล'
+        });
+    }
+    if (req.path === '/api/ai/transcribe') {
+        return res.status(error.status === 413 ? 413 : 400).json({
+            status: 'error', code: 'INVALID_AUDIO', error: error.status === 413 ? 'เสียงยาวเกินไป กรุณาพูดให้สั้นลง' : 'อ่านเสียงที่ส่งมาไม่ได้ กรุณาพูดใหม่'
         });
     }
     if (!['/api/aichat', '/api/ai/courses/validate'].includes(req.path)) return next(error);
@@ -86,11 +93,18 @@ async function titleChat(question) {
         return '';
     }
 }
-const aiChatController = createAIChatController(aiAdvisor, createAdvisorProfileReader({
+const readAdvisorProfile = createAdvisorProfileReader({
     url: process.env.SUPABASE_URL,
     publicKey: process.env.SUPABASE_PUBLISHABLE_KEY,
     onConfigError: code => console.warn('[advisor-profile]', code)
-}), { history: chatHistory, titleFor: titleChat });
+});
+const transcribeVoice = createTranscribeHandler(readAdvisorProfile, createTranscriber(
+    async ({ audio, filename, type, prompt, language }) => groq().audio.transcriptions.create({
+        file: await OpenAI.toFile(audio, filename, { type }),
+        model: process.env.GROQ_STT_MODEL || 'whisper-large-v3',
+        temperature: 0, response_format: 'verbose_json', prompt, ...(language ? { language } : {})
+    }, { timeout: 30000 })));
+const aiChatController = createAIChatController(aiAdvisor, readAdvisorProfile, { history: chatHistory, titleFor: titleChat });
 const historyHandlers = createChatHistoryHandlers(chatHistory);
 const gradeHandlers = createGradeHandlers(createGradeStorage({
     url: process.env.SUPABASE_URL,
@@ -124,6 +138,7 @@ function startup() {
 app.post('/api/aichat', aiChatController.chat);
 app.get('/api/ai/profile', aiChatController.welcome);
 app.post('/api/ai/courses/validate', aiChatController.validateCourses);
+app.post('/api/ai/transcribe', transcribeVoice);
 // Chat topics of the signed-in student (Supabase, row level security).
 app.get('/api/ai/threads', historyHandlers.list);
 app.get('/api/ai/threads/:id', historyHandlers.read);

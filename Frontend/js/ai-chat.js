@@ -283,6 +283,7 @@ window.sendAIMessage = async function() {
     const priorHistory = window.chatHistoryContext.slice(-10).map(item => ({ ...item }));
     appendAIChatMessage(message, true);
     input.value = '';
+    window.onAIMessageSent?.();
     const loading = appendAIChatMessage('SUT AI Advisor กำลังตอบ…');
     aiChatPending = true;
     try {
