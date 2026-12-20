@@ -91,6 +91,17 @@ Frontend/
 
 ใช้ไฟล์ที่ลงท้ายด้วย `.example` เป็นตัวอย่างใน Git ไฟล์ตั้งค่าจริงอยู่ในเครื่อง สำหรับ Frontend ให้ใช้ Publishable Key เท่านั้น
 
+## วาง Backend บน Render
+
+[render.yaml](render.yaml) ตั้งค่าไว้ให้แล้ว: Node 24, โซนสิงคโปร์, แพ็กเกจฟรี และอ่านข้อมูลหลักสูตรจาก Supabase (ไม่ใช้ Oracle)
+
+1. ใน Render เลือก **New → Blueprint** แล้วเลือก repository นี้
+2. กรอกค่าที่ Render ถาม โดยใช้ค่าเดียวกับ `Backend/.env`: `ACADEMIC_MIRROR_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `GROQ_API_KEY`
+3. `ALLOWED_ORIGINS` คือที่อยู่หน้าเว็บจริง เช่น `https://example.vercel.app` (ไม่มี `/` ท้าย)
+4. เปิด `https://<ชื่อ service>.onrender.com/api/test` ต้องเห็นข้อความว่าพร้อมทำงาน
+
+แพ็กเกจฟรีจะหลับเมื่อไม่มีคนใช้ 15 นาที ครั้งถัดไปใช้เวลาปลุกราว 1 นาที และตัวนับจำนวนครั้งของ AI จะเริ่มใหม่
+
 ## Testing
 
 ```bash
