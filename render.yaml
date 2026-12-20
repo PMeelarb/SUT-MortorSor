@@ -1,0 +1,28 @@
+# Render Blueprint for the Backend. It holds no secrets: Render asks for every
+# "sync: false" value when the Blueprint is created.
+services:
+  - type: web
+    name: sut-mortorsor-backend
+    runtime: node
+    plan: free
+    region: singapore # same region as the Supabase database
+    branch: main
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/test
+    envVars:
+      - key: ACADEMIC_SOURCE
+        value: supabase
+      - key: ACADEMIC_MIRROR_CA_FILE
+        value: Backend/certs/supabase-prod-ca-2021.crt
+      - key: ACADEMIC_MIRROR_DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # The web page allowed to call this Backend, e.g. https://example.vercel.app
+      - key: ALLOWED_ORIGINS
+        sync: false
