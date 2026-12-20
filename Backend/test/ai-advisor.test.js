@@ -219,7 +219,7 @@ test('not found and ambiguous program do not invoke Groq', async () => {
 test('query failure returns a different safe error from no results', async () => {
     const { advisor } = setup({ error: new Error('fixture private driver details') });
     const response = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
-    await createAIChatController(advisor).chat({ body: { context, message: 'แนะนำวิชา' } }, response);
+    await createAIChatController(advisor, async () => ({ status: 'profile_not_found', userId: 'fixture-user' })).chat({ body: { context, message: 'แนะนำวิชา' } }, response);
     assert.equal(response.statusCode, 503);
     assert.equal(response.body.code, 'RETRIEVAL_FAILED');
     assert.doesNotMatch(JSON.stringify(response.body), /private driver/);
@@ -230,7 +230,7 @@ test('provider failure has its own error code', async () => {
         throw new AdvisorError('AI_UNAVAILABLE', 'ติดต่อ Groq ไม่สำเร็จ', 502);
     } });
     const response = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
-    await createAIChatController(advisor).chat({ body: { context, message: 'สวัสดีครับ' } }, response);
+    await createAIChatController(advisor, async () => ({ status: 'profile_not_found', userId: 'fixture-user' })).chat({ body: { context, message: 'สวัสดีครับ' } }, response);
     assert.equal(response.body.code, 'AI_UNAVAILABLE');
 });
 
@@ -359,10 +359,11 @@ test('advisor reads the signed-in profile without provisioning or substituting r
             }
         }
     });
-    assert.deepEqual(await read('Bearer fixture-token'), { status: 'profile_not_found' });
+    const userId = 'ab000000-0000-4000-8000-000000000001';
+    assert.deepEqual(await read('Bearer fixture-token'), { status: 'profile_not_found', userId });
     assert.deepEqual(calls, ['/auth/v1/user', '/rest/v1/profiles']);
     readable = false;
-    assert.deepEqual(await read('Bearer fixture-token'), { status: 'database_unavailable' });
+    assert.deepEqual(await read('Bearer fixture-token'), { status: 'database_unavailable', userId });
     readable = true;
     rows = [{ first_name: 'Stored fixture', major: context.major }];
     const result = await read('Bearer fixture-token');

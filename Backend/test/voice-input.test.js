@@ -24,7 +24,7 @@ test('speech keeps English, rereads a misheard language as Thai, and drops silen
 test('voice API needs sign-in and valid audio before the model is called', async t => {
     let calls = 0;
     let failure;
-    const readProfile = async value => ({ status: { 'Bearer ok': 'verified', 'Bearer new': 'profile_not_found', 'Bearer down': 'database_unavailable' }[value] || 'sign_in_required' });
+    const readProfile = async value => ({ ...(/ok|new/.test(value) ? { userId: value } : {}), status: { 'Bearer ok': 'verified', 'Bearer new': 'profile_not_found', 'Bearer down': 'database_unavailable' }[value] || 'sign_in_required' });
     const app = express();
     app.post('/voice', express.raw({ type: Object.keys(AUDIO_TYPES), limit: MAX_AUDIO_BYTES }), createTranscribeHandler(readProfile, async () => {
         calls++;

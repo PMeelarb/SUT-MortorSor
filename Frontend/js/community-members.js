@@ -301,15 +301,18 @@ async function fetchJoinRequests() {
     listContainer.innerHTML = '';
     if (!requests || requests.length === 0) { listContainer.innerHTML = '<div style="font-size:12px; color:#9ca3af;">ไม่มีคำขอใหม่</div>'; return; }
     requests.forEach(req => {
-        listContainer.innerHTML += `
+        listContainer.insertAdjacentHTML('beforeend', `
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;">
-                <div style="font-size: 14px; font-weight: 500;">${req.student_id}</div>
+                <div style="font-size: 14px; font-weight: 500;">${escapeCourseHTML(req.student_id)}</div>
                 <div style="display: flex; gap: 5px;">
-                    <button onclick="handleJoinRequest('${req.student_id}', 'joined')" style="background:#10b981; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">รับ</button>
-                    <button onclick="handleJoinRequest('${req.student_id}', 'rejected')" style="background:#ef4444; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">ปฎิเสธ</button>
+                    <button style="background:#10b981; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">รับ</button>
+                    <button style="background:#ef4444; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">ปฎิเสธ</button>
                 </div>
             </div>
-        `;
+        `);
+        const [accept, reject] = listContainer.lastElementChild.querySelectorAll('button');
+        accept.addEventListener('click', () => handleJoinRequest(req.student_id, 'joined'));
+        reject.addEventListener('click', () => handleJoinRequest(req.student_id, 'rejected'));
     });
 }
 
@@ -415,9 +418,14 @@ window.openDirectMessage = async function(friendId, friendName) {
         if (searchError) throw searchError;
 
         let roomId;
-        if (existingRooms && existingRooms.length > 0) { roomId = existingRooms[0].id; } 
+        if (existingRooms && existingRooms.length > 0) {
+            roomId = existingRooms[0].id;
+            // Unfriending removes my membership but keeps the room. Join again to read it.
+            const { error: rejoinError } = await supabaseClient.from('chat_room_members').upsert([{ room_id: roomId, student_id: myId, role: 'member', status: 'joined' }], { onConflict: 'room_id,student_id', ignoreDuplicates: true });
+            if (rejoinError) throw rejoinError;
+        }
         else {
-            const { data: newRoom, error: createError } = await supabaseClient.from('chat_rooms').insert([{ name: dmRoomName, is_private: true }]).select().single();
+            const { data: newRoom, error: createError } = await supabaseClient.from('chat_rooms').insert([{ name: dmRoomName, is_private: true, created_by: myId }]).select().single();
             if (createError) throw createError;
             roomId = newRoom.id;
             const membersToInsert = [{ room_id: roomId, student_id: myId, role: 'member', status: 'joined' }, { room_id: roomId, student_id: friendId, role: 'member', status: 'joined' }];

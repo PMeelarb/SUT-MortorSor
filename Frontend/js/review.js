@@ -83,8 +83,8 @@ function initReviewSystem() {
 
                     card.innerHTML = `
                         <div style="display: flex; align-items: center; margin-bottom: 12px;">${generateStars(avgRating)} ${noReviewText}</div>
-                        <h3 style="font-size: 18px; color: #111; margin: 0 0 8px 0;">${window.formatCourseCodeDisplay(course.COURSECODE)}</h3>
-                        <div style="font-size: 14px; color: #4b5563; font-weight: 500; margin-bottom: 5px;">${course.COURSENAME}</div>
+                        <h3 style="font-size: 18px; color: #111; margin: 0 0 8px 0;">${escapeCourseHTML(window.formatCourseCodeDisplay(course.COURSECODE))}</h3>
+                        <div style="font-size: 14px; color: #4b5563; font-weight: 500; margin-bottom: 5px;">${escapeCourseHTML(course.COURSENAME)}</div>
                         <div style="font-size: 12px; color: #9ca3af; margin-top: 15px;">คลิกเพื่อดูรายละเอียดการรีวิว</div>
                     `;
                     card.onclick = () => openCourseDetail(course.COURSECODE, course.COURSENAME);
@@ -104,7 +104,8 @@ function initReviewSystem() {
         if (!await window.confirmAppAction('ต้องการลบรีวิวนี้ใช่ไหมครับ', { title: 'ลบรีวิว', confirmText: 'ลบรีวิว', tone: 'danger' })) return;
         if (myId !== localStorage.getItem('sut_student_id')) return;
         try {
-            await supabaseClient.from('course_reviews').delete().eq('course_code', courseCode).eq('student_id', myId);
+            const { error } = await supabaseClient.from('course_reviews').delete().eq('course_code', courseCode).eq('student_id', myId);
+            if (error) throw error;
             openCourseDetail(currentReviewCode, currentReviewName); // โหลดหน้าต่างรีวิวใหม่
             fetchAllRatings(); // อัปเดตดาวหน้าแรก
             showSuccessModal('สำเร็จ!', 'ลบรีวิวของคุณเรียบร้อยแล้วครับ');
@@ -114,7 +115,7 @@ function initReviewSystem() {
     };
         currentReviewCode = code; currentReviewName = name;
         mainPage.style.display = 'none'; detailPage.style.display = 'block';
-        courseTitle.innerHTML = `รายวิชา<br><span style="color:#F05A28;">${window.formatCourseCodeDisplay(code)}</span> ${name}`;
+        courseTitle.innerHTML = `รายวิชา<br><span style="color:#F05A28;">${escapeCourseHTML(window.formatCourseCodeDisplay(code))}</span> ${escapeCourseHTML(name)}`;
         commentsGrid.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding: 40px; color:#9ca3af;"><i class="fa-solid fa-spinner fa-spin"></i> กำลังโหลดรีวิว...</div>';
 
         const { data: reviews, error } = await supabaseClient.from('course_reviews').select('*').eq('course_code', code).order('created_at', { ascending: false });
@@ -129,27 +130,28 @@ function initReviewSystem() {
             const reviewerName = rev.student_id; 
             const dateObj = rev.created_at ? new Date(rev.created_at) : new Date();
             const dateStr = dateObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
-            const initial = reviewerName.charAt(0).toUpperCase();
+            const initial = escapeCourseHTML(reviewerName.charAt(0).toUpperCase());
 
             // เช็คว่าเป็นรีวิวของเราไหม ถ้าใช่ให้แสดงปุ่มลบ
             const myStudentId = localStorage.getItem('sut_student_id');
             const deleteBtnHtml = (reviewerName === myStudentId) 
-                ? `<button onclick="deleteMyReview('${code}')" style="background: none; border: none; color: #ef4444; font-size: 12px; cursor: pointer; margin-top: 8px;"><i class="fa-solid fa-trash"></i> ลบรีวิวนี้</button>` 
+                ? `<button style="background: none; border: none; color: #ef4444; font-size: 12px; cursor: pointer; margin-top: 8px;"><i class="fa-solid fa-trash"></i> ลบรีวิวนี้</button>` 
                 : '';
 
-            commentsGrid.innerHTML += `
+            commentsGrid.insertAdjacentHTML('beforeend', `
                 <div class="comment-card">
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px;">
                         <div style="display: flex; align-items: center; gap: 15px;">
                             <div style="width: 45px; height: 45px; background: #10b981; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold;">${initial}</div>
-                            <div><div style="font-weight: 600; color: #111; font-size: 15px;">${reviewerName}</div><div style="color: #9ca3af; font-size: 12px;">on ${dateStr}</div></div>
+                            <div><div style="font-weight: 600; color: #111; font-size: 15px;">${escapeCourseHTML(reviewerName)}</div><div style="color: #9ca3af; font-size: 12px;">on ${dateStr}</div></div>
                         </div>
                     </div>
                     <div style="margin-bottom: 12px;">${generateStars(rev.rating)}</div>
-                    <div style="font-size: 14px; color: #4b5563; line-height: 1.5;">${rev.review_text}</div>
+                    <div style="font-size: 14px; color: #4b5563; line-height: 1.5;">${escapeCourseHTML(rev.review_text)}</div>
                     <div style="text-align: right;">${deleteBtnHtml}</div>
                 </div>
-            `;
+            `);
+            commentsGrid.lastElementChild.querySelector('button')?.addEventListener('click', () => deleteMyReview(code));
         });
     }
 

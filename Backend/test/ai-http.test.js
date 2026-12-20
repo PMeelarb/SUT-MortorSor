@@ -96,10 +96,23 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
     await listening;
     t.after(() => new Promise(resolve => server.close(resolve)));
     const base = `http://127.0.0.1:${server.address().port}`;
-    const post = (url, body) => fetch(base + url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    const post = (url, body, extra = { Authorization: 'Bearer fixture-token' }) => fetch(base + url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(body)
     });
 
+    const guest = await post('/api/aichat', { message: 'สวัสดีครับ', context }, {});
+    assert.equal(guest.status, 401);
+    assert.equal((await guest.json()).code, 'SIGN_IN_REQUIRED');
+    assert.equal(providerCalls, 0);
+    for (const [origin, allowed] of [['http://127.0.0.1:5500', true], ['http://localhost:5500', true],
+        ['https://evil.example', false], ['http://localhost.evil.example', false]]) {
+        const preflight = await fetch(base + '/api/aichat', { method: 'OPTIONS', headers: {
+            Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' } });
+        assert.equal(preflight.headers.get('access-control-allow-origin'), allowed ? origin : null, origin);
+    }
+
+    // Signed in without a profile: a plain greeting goes to the model.
+    profileMode = 'profile_not_found';
     const greeting = await post('/api/aichat', { message: 'สวัสดีครับ', context });
     assert.equal(greeting.status, 200);
     assert.match((await greeting.json()).reply, /สวัสดีครับ/);
@@ -107,6 +120,7 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
     finishInitialization();
     assert.equal(providerCalls, 1);
 
+    profileMode = 'verified';
     const headers = { Authorization: 'Bearer fixture-token' };
     const welcome = await fetch(base + '/api/ai/profile', { headers });
     assert.equal(welcome.headers.get('cache-control'), 'no-store');
@@ -163,12 +177,14 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
     database.oracledb.getConnection = healthyConnection;
 
     providerUnavailable = true;
+    profileMode = 'profile_not_found';
     const offlineProvider = await post('/api/aichat', { message: 'สวัสดีครับ' });
     assert.equal(offlineProvider.status, 502);
     const providerBody = await offlineProvider.json();
     assert.equal(providerBody.code, 'AI_UNAVAILABLE');
     assert.doesNotMatch(providerBody.error, /mock API secret/);
     providerUnavailable = false;
+    profileMode = 'verified';
     providerCalls = 0;
 
     const missing = await fetch(base + '/api/recommend?major=fixture&year=3&semester=2');

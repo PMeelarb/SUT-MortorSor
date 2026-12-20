@@ -84,7 +84,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     });
                 });
             } else {
-                facultySelect.innerHTML = `<option value="" disabled selected>❌ ${result.error}</option>`;
+                facultySelect.innerHTML = `<option value="" disabled selected>❌ ${String(result.error).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`;
             }
         } catch (error) {
             console.error("Error loading programs:", error);

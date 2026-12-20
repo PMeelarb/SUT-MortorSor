@@ -1,5 +1,7 @@
 'use strict';
 
+const { signInProblem, sendAccessProblem } = require('./aiAccess');
+
 // Voice input for the AI chat. Audio is passed to the speech model and never stored or logged.
 const AUDIO_TYPES = Object.freeze({ 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' });
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
@@ -31,20 +33,19 @@ function createTranscriber(recognize) {
     };
 }
 
-function createTranscribeHandler(readProfile, transcribe) {
+function createTranscribeHandler(readProfile, transcribe, limit = () => null) {
     return async (req, res) => {
         res.set('Cache-Control', 'no-store');
         const fail = (status, code, error) => res.status(status).json({ status: 'error', code, error });
         try {
             const identity = await readProfile(req.get('Authorization'));
-            if (identity.status === 'sign_in_required') return fail(401, 'SIGN_IN_REQUIRED', 'กรุณาเข้าสู่ระบบก่อนใช้ไมโครโฟน');
-            // profile_not_found still means a signed-in account.
-            if (!['verified', 'profile_not_found'].includes(identity.status)) {
-                return fail(503, 'SIGN_IN_UNAVAILABLE', 'ตรวจสอบบัญชีไม่สำเร็จ กรุณาลองใหม่');
-            }
+            const refused = signInProblem(identity, 'ไมโครโฟน');
+            if (refused) return sendAccessProblem(res, refused);
             const type = String(req.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
             if (!Object.hasOwn(AUDIO_TYPES, type)) return fail(415, 'INVALID_AUDIO', 'รูปแบบเสียงนี้ไม่รองรับ');
             if (!Buffer.isBuffer(req.body) || !req.body.length) return fail(400, 'INVALID_AUDIO', 'ไม่พบเสียงที่อัดไว้ กรุณาพูดใหม่');
+            const limited = limit(identity.userId);
+            if (limited) return sendAccessProblem(res, limited);
             return res.json({ status: 'success', text: await transcribe(req.body, type) });
         } catch (error) {
             console.warn('[ai-voice] TRANSCRIBE_FAILED', Number.isInteger(error?.status) ? error.status : 'connection/configuration');

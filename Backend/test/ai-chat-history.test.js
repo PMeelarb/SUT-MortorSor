@@ -87,7 +87,7 @@ async function startServer(t, { titleFor, saveTimeout, profileStatus, cards } = 
                 outcome: 'grounded', conversationState: { currentIntent: 'study_plan' } };
         }
     };
-    const readProfile = async authorization => profileStatus ? { status: profileStatus } : tokens.has(authorization)
+    const readProfile = async authorization => profileStatus && tokens.has(authorization) ? { status: profileStatus, userId: tokens.get(authorization) } : tokens.has(authorization)
         ? { status: 'verified', userId: tokens.get(authorization), profile: {} } : { status: 'sign_in_required' };
     const titles = [];
     const controller = createAIChatController(advisor, readProfile, {
@@ -166,11 +166,14 @@ test('another student cannot list, open, add to or delete the topic; the owner c
     assert.equal(late.body.history.code, 'THREAD_NOT_FOUND');
 });
 
-test('without sign-in, or without asking to save, nothing is stored and the chat still works', async t => {
-    const { supabase, titles, chat, call } = await startServer(t);
-    const guest = await chat('', { message: 'สวัสดี' });
-    assert.equal(guest.status, 200);
-    assert.equal(guest.body.history, undefined);
+test('without sign-in the AI does not answer; without asking to save nothing is stored', async t => {
+    const { supabase, asked, titles, chat, call } = await startServer(t);
+    for (const token of ['', 'expired']) {
+        const guest = await chat(token, { message: 'สวัสดี' });
+        assert.equal(guest.status, 401);
+        assert.equal(guest.body.code, 'SIGN_IN_REQUIRED');
+    }
+    assert.equal(asked.length, 0);
     const optOut = await chat('chat-a', { message: 'ไม่ต้องเก็บ', saveHistory: false });
     assert.equal(optOut.body.history, undefined);
     assert.equal(supabase.calls(), 0);
@@ -219,9 +222,6 @@ test('a chat is saved even when the profile is missing or cannot be read', async
         const { supabase, chat } = await startServer(t, { profileStatus });
         const result = await chat('chat-a', { message: 'คำถาม' });
         assert.equal(result.body.history.saved, true, profileStatus);
-        assert.equal(supabase.messages.length, 2);
-        // Supabase still checks the token itself.
-        assert.equal((await chat('expired', { message: 'คำถาม' })).body.history.saved, false);
         assert.equal(supabase.messages.length, 2);
     }
 });

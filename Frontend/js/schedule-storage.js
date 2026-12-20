@@ -25,10 +25,14 @@ window.saveSchedule = async function() {
     try {
         const safeData = JSON.parse(JSON.stringify(selectedCoursesData));
         
-        // ลบของเก่าของเทอมนี้ทิ้ง แล้วเซฟของใหม่ทับ
-        await supabaseClient.from('user_schedules').delete().match({ student_id: studentId, year_level: targetYear, semester: targetSem });
-        const { error } = await supabaseClient.from('user_schedules').insert([{ student_id: studentId, year_level: targetYear, semester: targetSem, course_ids: safeData }]);
-        if (error) throw error;
+        // เขียนทับแถวเดิม ถ้ายังไม่มีจึงเพิ่มใหม่ ห้ามลบก่อน เพราะถ้าบันทึกพลาดตารางเดิมจะหาย
+        const { data: updated, error: updateError } = await supabaseClient.from('user_schedules').update({ course_ids: safeData })
+            .match({ student_id: studentId, year_level: targetYear, semester: targetSem }).select('student_id');
+        if (updateError) throw updateError;
+        if (!updated?.length) {
+            const { error } = await supabaseClient.from('user_schedules').insert([{ student_id: studentId, year_level: targetYear, semester: targetSem, course_ids: safeData }]);
+            if (error) throw error;
+        }
 
         // อัปเดตความจำ (Cache) ของเบราว์เซอร์
         const currentKey = `${targetYear}_${targetSem}`;

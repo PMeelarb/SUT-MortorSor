@@ -38,7 +38,7 @@ const normalizeTime = (value) => {
     if (isoMatch) return `${isoMatch[1].padStart(2, '0')}:${isoMatch[2]}`;
     const colonMatch = raw.match(/^(\d{1,2})[:.](\d{2})/);
     if (colonMatch) return `${colonMatch[1].padStart(2, '0')}:${colonMatch[2]}`;
-    if (/^\d{3,4}$/.test(raw)) return `${raw.padStart(4, '0')}${raw.slice(0, 2)}:${raw.slice(2, 4)}`;
+    if (/^\d{3,4}$/.test(raw)) return raw.padStart(4, '0').replace(/(..)(..)/, '$1:$2');
     if (/^\d{1,2}$/.test(raw)) return `${raw.padStart(2, '0')}:00`;
     return raw;
 };

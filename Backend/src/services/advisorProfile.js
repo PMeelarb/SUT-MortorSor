@@ -60,6 +60,8 @@ function createAdvisorProfileReader({ url, publicKey, fetcher = fetch, now = () 
         if (!token) return { status: 'sign_in_required' };
         if (config.error) return { status: 'configuration_error' };
         const headers = { apikey: config.key, Authorization: `Bearer ${token}` };
+        // Set once Supabase confirms the sign-in, so callers can tell it from an unreadable profile.
+        let signedIn = {};
         try {
             const signal = AbortSignal.timeout(5000);
             const request = path => fetcher(new URL(path, config.origin), {
@@ -76,17 +78,18 @@ function createAdvisorProfileReader({ url, publicKey, fetcher = fetch, now = () 
             if (!auth.ok) return { status: 'database_unavailable' };
             const user = await auth.json();
             if (user?.is_anonymous || !user?.id) return { status: 'sign_in_required' };
+            signedIn = { userId: user.id };
             const identity = identityFromAuthUser(user);
-            if (!identity) return { status: 'profile_not_found' };
+            if (!identity) return { status: 'profile_not_found', ...signedIn };
             const query = new URLSearchParams({
                 select: 'first_name,last_name,faculty,major,free_time,learning_style', student_id: `eq.${identity.studentId}`, limit: '2'
             });
             const result = await request(`/rest/v1/profiles?${query}`);
-            if (!result.ok) return { status: 'database_unavailable' };
+            if (!result.ok) return { status: 'database_unavailable', ...signedIn };
             const rows = await result.json();
-            if (Array.isArray(rows) && rows.length === 0) return { status: 'profile_not_found' };
+            if (Array.isArray(rows) && rows.length === 0) return { status: 'profile_not_found', ...signedIn };
             if (!Array.isArray(rows) || rows.length !== 1 || !rows[0] || typeof rows[0] !== 'object'
-                || Array.isArray(rows[0])) return { status: 'database_unavailable' };
+                || Array.isArray(rows[0])) return { status: 'database_unavailable', ...signedIn };
             const row = rows[0];
             const text = value => typeof value === 'string' ? value.trim().slice(0, 300) : '';
             const level = Number(user.app_metadata?.year_level);
@@ -98,7 +101,7 @@ function createAdvisorProfileReader({ url, publicKey, fetcher = fetch, now = () 
                 curriculumYear: Number.isInteger(curriculum) && curriculum >= 1900 && curriculum <= 3000 ? curriculum : null
             } };
         } catch {
-            return { status: 'database_unavailable' };
+            return { status: 'database_unavailable', ...signedIn };
         }
     };
 }

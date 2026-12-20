@@ -33,7 +33,7 @@ function setupCourseSearch(inputId, listId, sourceArray) {
             
             let timeDisplay = `<i class="fa-regular fa-clock"></i> ไม่ระบุเวลา`;
             if (dayName !== 'ไม่ระบุวัน' && startTime !== '-' && endTime !== '-') {
-                 timeDisplay = `<i class="fa-regular fa-clock"></i> ${dayName} ${startTime}-${endTime}`;
+                 timeDisplay = `<i class="fa-regular fa-clock"></i> ${escapeCourseHTML(`${dayName} ${startTime}-${endTime}`)}`;
             }
 
             const div = document.createElement('div');
@@ -49,13 +49,13 @@ function setupCourseSearch(inputId, listId, sourceArray) {
             div.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
                     <div style="flex: 1; min-width: 250px;">
-                        <strong style="color: #111; font-size: 14px;">${code}</strong> 
-                        <span style="color: #374151; font-size: 14px; margin-left: 5px;">${name}</span> 
-                        <span style="font-size:12px; color:#6b7280; margin-left: 5px;">(${credit})</span>
+                        <strong style="color: #111; font-size: 14px;">${escapeCourseHTML(code)}</strong> 
+                        <span style="color: #374151; font-size: 14px; margin-left: 5px;">${escapeCourseHTML(name)}</span> 
+                        <span style="font-size:12px; color:#6b7280; margin-left: 5px;">(${escapeCourseHTML(credit)})</span>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <span style="font-size:11px; background: #e5e7eb; padding: 4px 8px; border-radius: 6px; white-space: nowrap; color: #4b5563;">
-                            กลุ่ม ${section}
+                            กลุ่ม ${escapeCourseHTML(section)}
                         </span>
                         <span style="font-size:11px; color:#F05A28; background: #FFF4F0; padding: 4px 8px; border-radius: 6px; white-space: nowrap;">
                             ${timeDisplay}

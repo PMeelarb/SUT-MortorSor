@@ -75,7 +75,7 @@ function updateSelectedCoursesCart() {
                 <div class="course-card-right">
                     <div class="course-header-row">
                         <div class="course-name-title">${escapeCourseHTML(nameEN)}</div>
-                        <div class="credit-pill">${course.credits} หน่วยกิต</div>
+                        <div class="credit-pill">${escapeCourseHTML(course.credits)} หน่วยกิต</div>
                     </div>
                     <div class="course-details-text">${escapeCourseHTML(course.name)}</div>
                     <div class="course-details-text"><i class="fa-regular fa-clock"></i> เวลาเรียน: ${escapeCourseHTML(timeString)}</div>
