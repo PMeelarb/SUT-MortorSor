@@ -83,9 +83,10 @@ window.executeShareSchedule = async function() {
         };
         const msgString = "SYS_SHARE:" + JSON.stringify(payload);
 
-        await supabaseClient.from('chat_messages').insert([
+        const { error: sendError } = await supabaseClient.from('chat_messages').insert([
             { room_id: currentChatRoomId, sender_id: studentId, message: msgString }
         ]);
+        if (sendError) throw sendError;
 
         closeModal('modal-share-schedule-select');
 
@@ -150,10 +151,10 @@ let pendingImportCourses = []; // ตัวแปรเก็บข้อมู�
 // 1. ฟังก์ชันเปิดหน้าต่างพรีวิวเมื่อกด "เช็คข้อมูลตาราง / ดึงตาราง"
 window.importSharedSchedule = function(jsonStr, year, sem) {
     try {
-        const decodedJson = jsonStr.replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-        pendingImportCourses = JSON.parse(decodedJson);
+        const sharedCourses = JSON.parse(jsonStr);
+        pendingImportCourses = Array.isArray(sharedCourses) ? sharedCourses.filter(c => typeof c?.code === 'string') : [];
 
-        if (!pendingImportCourses || pendingImportCourses.length === 0) return window.showAppNotice('ตารางเรียนนี้ว่างเปล่าครับ');
+        if (pendingImportCourses.length === 0) return window.showAppNotice('ตารางเรียนนี้ว่างเปล่าครับ');
 
         // ตรวจสอบและสร้าง UI Modal ขึ้นมาถ้ายังไม่มี
         createPreviewModalIfNotExist();
@@ -162,16 +163,16 @@ window.importSharedSchedule = function(jsonStr, year, sem) {
         const listContainer = document.getElementById('preview-schedule-list');
         listContainer.innerHTML = '';
         pendingImportCourses.forEach(c => {
-            const timeStr = c.no_time ? 'ไม่มีข้อมูลเวลาเรียน' : `${c.day} ${c.start}.00-${c.end}.00 น.`;
+            const timeStr = c.no_time ? 'ไม่มีข้อมูลเวลาเรียน' : `${c.day} ${formatScheduleHour(c.start)}-${formatScheduleHour(c.end)} น.`;
             const iconColor = c.no_time ? '#9ca3af' : '#F05A28';
             listContainer.innerHTML += `
                 <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; border-bottom: 1px solid #f3f4f6; font-size: 13px; transition: background 0.2s;" onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='transparent'">
                     <div>
-                        <strong style="color: #1f2937; font-size: 14px;">${window.formatCourseCodeDisplay(c.code)}</strong><br>
-                        <span style="color: #6b7280; font-size: 12px;">${c.name}</span>
+                        <strong style="color: #1f2937; font-size: 14px;">${escapeCourseHTML(window.formatCourseCodeDisplay(c.code))}</strong><br>
+                        <span style="color: #6b7280; font-size: 12px;">${escapeCourseHTML(c.name)}</span>
                     </div>
                     <div style="color: ${iconColor}; text-align: right; background: ${c.no_time ? '#f3f4f6' : '#fff7ed'}; padding: 6px 10px; border-radius: 8px;">
-                        <i class="fa-regular fa-clock"></i> ${timeStr}
+                        <i class="fa-regular fa-clock"></i> ${escapeCourseHTML(timeStr)}
                     </div>
                 </div>
             `;
@@ -231,7 +232,7 @@ window.executeImportSharedSchedule = function() {
             }
 
             if (!isOverlap) {
-                const newId = `FRIEND_${baseCode}_${Date.now()}_${Math.floor(Math.random()*1000)}`;
+                const newId = `FRIEND_${Date.now()}_${Math.floor(Math.random()*1000)}_${added}`;
                 targetData.push({ ...sharedCourse, id: newId });
                 targetIds.push(newId);
                 added++;

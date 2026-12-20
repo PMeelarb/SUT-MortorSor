@@ -96,7 +96,7 @@ async function loadChatRooms() {
                     const ids = room.name.replace('DM_', '').split('_');
                     const friendId = ids[0] === myId ? ids[1] : ids[0];
                     displayName = `${friendId}`;
-                    initial = friendId.charAt(0).toUpperCase();
+                    initial = escapeCourseHTML(friendId.charAt(0).toUpperCase());
                     avatarBg = 'linear-gradient(135deg, #60a5fa, #3b82f6)';
                     avatarColor = 'white';
                     statusDot = `<div style="position:absolute; bottom: 0px; right: 0px; width: 13px; height: 13px; background: #10b981; border: 2.5px solid white; border-radius: 50%;"></div>`;
@@ -110,23 +110,26 @@ async function loadChatRooms() {
                 const isActive = currentChatRoomId === room.id;
                 const activeBg = isActive ? "#fef2f2" : "transparent";
 
-                roomContainer.innerHTML += `
-                    <div class="chat-room-item" onclick="selectChatRoom('${room.id}', '${displayName}')" style="padding: 10px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 12px; transition: background 0.2s; margin-bottom: 4px; background: ${activeBg};" onmouseover="this.style.background='#f3f4f6'; this.querySelector('.pin-icon')?.style.setProperty('opacity', '1');" onmouseout="if(!${isActive}) this.style.background='transparent'; if(!${isPinned}) this.querySelector('.pin-icon')?.style.setProperty('opacity', '0');">
+                roomContainer.insertAdjacentHTML('beforeend', `
+                    <div class="chat-room-item" style="padding: 10px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 12px; transition: background 0.2s; margin-bottom: 4px; background: ${activeBg};" onmouseover="this.style.background='#f3f4f6'; this.querySelector('.pin-icon')?.style.setProperty('opacity', '1');" onmouseout="if(!${isActive}) this.style.background='transparent'; if(!${isPinned}) this.querySelector('.pin-icon')?.style.setProperty('opacity', '0');">
                         <div style="display: flex; align-items: center; gap: 12px; overflow: hidden; width: 100%;">
                             <div style="width: 50px; height: 50px; min-width: 50px; border-radius: 50%; background: ${avatarBg}; color: ${avatarColor}; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold; position: relative; box-shadow: 0 2px 5px rgba(0,0,0,0.08);">
                                 ${initial}
                                 ${statusDot}
                             </div>
                             <div style="display: flex; flex-direction: column; overflow: hidden; justify-content: center;">
-                                <span style="font-size: 15px; font-weight: ${isActive || isPinned ? '600' : '500'}; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2;">${displayName}</span>
+                                <span style="font-size: 15px; font-weight: ${isActive || isPinned ? '600' : '500'}; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2;">${escapeCourseHTML(displayName)}</span>
                                 <span style="font-size: 13px; color: ${isActive ? '#F05A28' : '#6b7280'}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px;">แตะเพื่อเปิดแชท...</span>
                             </div>
                         </div>
-                        <button onclick="togglePinChat('${room.id}', event)" style="background: transparent; border: none; cursor: pointer; padding: 5px; display: flex; align-items: center; justify-content: center;" title="${isPinned ? 'เลิกปักหมุด' : 'ปักหมุด'}">
+                        <button style="background: transparent; border: none; cursor: pointer; padding: 5px; display: flex; align-items: center; justify-content: center;" title="${isPinned ? 'เลิกปักหมุด' : 'ปักหมุด'}">
                             ${pinIconHtml}
                         </button>
                     </div>
-                `;
+                `);
+                const roomItem = roomContainer.lastElementChild;
+                roomItem.addEventListener('click', () => selectChatRoom(room.id, displayName));
+                roomItem.querySelector('button').addEventListener('click', event => togglePinChat(room.id, event));
             });
         }
     } catch (err) { console.error("Error loading chat rooms:", err); } 
@@ -188,7 +191,6 @@ function renderSingleMessage(msg) {
         try {
             const jsonStr = msg.message.replace('SYS_SHARE:', '');
             const payload = JSON.parse(jsonStr);
-            const safeJson = JSON.stringify(payload.courses).replace(/'/g, "&#39;").replace(/"/g, "&quot;");
             
             msgDiv.style.background = isMe ? '#F05A28' : '#ffffff';
             msgDiv.style.color = isMe ? 'white' : '#333';
@@ -196,19 +198,20 @@ function renderSingleMessage(msg) {
             msgDiv.style.border = isMe ? 'none' : '1px solid #e5e7eb';
             msgDiv.style.boxShadow = '0 2px 5px rgba(0,0,0,0.05)';
 
-            let headerHtml = isMe ? '' : `<strong style="font-size: 11px; color: #F05A28; display: block; margin-bottom: 8px;"><i class="fa-solid fa-user"></i> ${msg.sender_id}</strong>`;
+            let headerHtml = isMe ? '' : `<strong style="font-size: 11px; color: #F05A28; display: block; margin-bottom: 8px;"><i class="fa-solid fa-user"></i> ${escapeCourseHTML(msg.sender_id)}</strong>`;
             
             msgDiv.innerHTML = `
                 ${headerHtml}
                 <div style="background: ${isMe ? 'rgba(255,255,255,0.2)' : '#f9fafb'}; padding: 12px; border-radius: 8px; text-align: center; border: 1px solid ${isMe ? 'rgba(255,255,255,0.3)' : '#e5e7eb'}; min-width: 220px;">
                     <div style="font-size: 32px; margin-bottom: 5px;">📅</div>
                     <div style="font-weight: 600; margin-bottom: 2px;">ตารางเรียนของ${isMe ? 'ฉัน' : 'เพื่อน'}</div>
-                    <div style="font-size: 12px; margin-bottom: 12px; opacity: 0.9;">ปี ${payload.year} เทอม ${payload.sem}</div>
-                    <button onclick="importSharedSchedule('${safeJson}', ${payload.year}, ${payload.sem})" style="background: ${isMe ? 'white' : '#10b981'}; color: ${isMe ? '#F05A28' : 'white'}; border: none; padding: 8px 15px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: 'Prompt', sans-serif; width: 100%; transition: 0.2s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
+                    <div style="font-size: 12px; margin-bottom: 12px; opacity: 0.9;">ปี ${escapeCourseHTML(payload.year)} เทอม ${escapeCourseHTML(payload.sem)}</div>
+                    <button style="background: ${isMe ? 'white' : '#10b981'}; color: ${isMe ? '#F05A28' : 'white'}; border: none; padding: 8px 15px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: 'Prompt', sans-serif; width: 100%; transition: 0.2s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
                         <i class="fa-solid fa-download"></i> ${isMe ? 'เช็คข้อมูลตาราง' : 'ดึงตารางนี้ลงระบบ'}
                     </button>
                 </div>
             `;
+            msgDiv.querySelector('button').addEventListener('click', () => importSharedSchedule(JSON.stringify(payload.courses), payload.year, payload.sem));
         } catch(e) {
             msgDiv.innerText = "แชร์ตารางเรียน (ข้อมูลขัดข้อง)";
         }
@@ -217,7 +220,7 @@ function renderSingleMessage(msg) {
         if (isMe) {
             msgDiv.style.background = '#F05A28'; msgDiv.style.color = 'white'; msgDiv.style.marginLeft = 'auto'; msgDiv.innerText = msg.message;
         } else {
-            msgDiv.style.background = '#E0E0E0'; msgDiv.style.color = '#333'; msgDiv.innerHTML = `<strong style="font-size: 11px; color: #F05A28; display: block; margin-bottom: 2px;">${msg.sender_id}</strong>${msg.message}`;
+            msgDiv.style.background = '#E0E0E0'; msgDiv.style.color = '#333'; msgDiv.innerHTML = `<strong style="font-size: 11px; color: #F05A28; display: block; margin-bottom: 2px;">${escapeCourseHTML(msg.sender_id)}</strong>${escapeCourseHTML(msg.message)}`;
         }
     }
 
@@ -239,7 +242,7 @@ window.createNewGroup = async function() {
     if (!nameInput || nameInput.value.trim() === '') { window.showAppNotice('⚠️ กรุณากรอกชื่อกลุ่มครับ'); return; }
 
     const groupName = nameInput.value.trim();
-    const isPrivate = typeSelect ? typeSelect.value.includes('ส่วนตัว') : false; 
+    const isPrivate = typeSelect ? typeSelect.value === 'private' : false; 
     const studentId = localStorage.getItem('sut_student_id');
 
     try {
@@ -320,10 +323,12 @@ function renderSearchResults(users, rooms) {
     else {
         rooms.forEach(r => {
             const badge = r.is_private ? `<span style="background: #f3f4f6; color: #4b5563; font-size: 11px; padding: 2px 8px; border-radius: 12px;"><i class="fa-solid fa-lock"></i> ส่วนตัว</span>` : `<span style="background: #ecfdf5; color: #059669; font-size: 11px; padding: 2px 8px; border-radius: 12px;"><i class="fa-solid fa-globe"></i> สาธารณะ</span>`;
-            const btnAction = r.is_private ? `<button onclick="requestJoinPrivateGroup('${r.id}', '${r.name}')" style="background: #6366f1; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-paper-plane"></i> ขอเข้าร่วม</button>` : `<button onclick="joinPublicGroupDirect('${r.id}', '${r.name}')" style="background: #F05A28; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-arrow-right-to-bracket"></i> เข้ากลุ่ม</button>`;
+            const btnAction = r.is_private ? `<button style="background: #6366f1; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-paper-plane"></i> ขอเข้าร่วม</button>` : `<button style="background: #F05A28; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-arrow-right-to-bracket"></i> เข้ากลุ่ม</button>`;
             const item = document.createElement('div');
             item.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 6px;';
-            item.innerHTML = `<div><div style="font-weight: 600; font-size: 14px; color: #1f2937; display: flex; align-items: center; gap: 6px;">${r.name} ${badge}</div></div>${btnAction}`;
+            item.innerHTML = `<div><div style="font-weight: 600; font-size: 14px; color: #1f2937; display: flex; align-items: center; gap: 6px;">${escapeCourseHTML(r.name)} ${badge}</div></div>${btnAction}`;
+            item.querySelector('button').addEventListener('click', () => r.is_private
+                ? requestJoinPrivateGroup(r.id, r.name) : joinPublicGroupDirect(r.id, r.name));
             roomSection.appendChild(item);
         });
     }
@@ -344,7 +349,9 @@ window.sendFriendRequest = async function(targetStudentId) {
 window.joinPublicGroupDirect = async function(roomId, roomName) {
     const myStudentId = localStorage.getItem('sut_student_id');
     try {
-        await supabaseClient.from('chat_room_members').upsert([{ room_id: roomId, student_id: myStudentId, role: 'member', status: 'joined' }], { onConflict: 'room_id,student_id' });
+        // Keep an existing membership as it is, so an admin who joins again stays admin.
+        const { error } = await supabaseClient.from('chat_room_members').upsert([{ room_id: roomId, student_id: myStudentId, role: 'member', status: 'joined' }], { onConflict: 'room_id,student_id', ignoreDuplicates: true });
+        if (error) throw error;
         closeModal('modal-add-friend');
         await loadChatRooms();
         selectChatRoom(roomId, roomName);
