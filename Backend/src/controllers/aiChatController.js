@@ -3,6 +3,7 @@ const { academicSourceMetadata } = require('../config/academicSource');
 const { profileWelcome, profileAccessMessage } = require('../services/advisorProfile');
 const { randomUUID } = require('node:crypto');
 const { cleanTitle, validThreadId } = require('../services/chatHistory');
+const { signInProblem, sendAccessProblem } = require('../services/aiAccess');
 
 const CONVERSATION_TTL = 30 * 60 * 1000;
 const MAX_CONVERSATIONS = 500;
@@ -66,7 +67,7 @@ async function saveExchange(history, authorization, { threadId, title, question,
 }
 
 function createAIChatController(advisor, readProfile = async () => ({ status: 'sign_in_required' }), options = {}) {
-    const { history, titleFor, saveTimeout = SAVE_TIMEOUT } = options;
+    const { history, titleFor, saveTimeout = SAVE_TIMEOUT, limit = () => null } = options;
     const conversations = new Map();
     const handle = method => async (req, res) => {
         try {
@@ -78,9 +79,11 @@ function createAIChatController(advisor, readProfile = async () => ({ status: 's
             }
             const identity = await readProfile(authorization);
             res.set?.('Cache-Control', 'no-store');
-            // Kept for signed-in students who ask for it. A missing or unreadable profile does not
-            // stop the save: Supabase checks the student's own token on every write.
-            const saving = Boolean(history) && req.body?.saveHistory === true && identity.status !== 'sign_in_required';
+            // Only signed-in students may use the model. A missing or unreadable profile is fine.
+            const refused = signInProblem(identity, ' AI Advisor') || limit(identity.userId);
+            if (refused) return sendAccessProblem(res, refused);
+            // Supabase checks the student's own token again on every write.
+            const saving = Boolean(history) && req.body?.saveHistory === true;
             const question = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
             // Name a new topic while the answer is being prepared. No AI title: use the question.
             const title = saving && !threadId
@@ -89,16 +92,16 @@ function createAIChatController(advisor, readProfile = async () => ({ status: 's
                 : null;
             const requestedId = req.body?.conversationId;
             const tracked = req.body?.trackConversation === true;
-            const owner = identity.status === 'verified' ? identity.userId : (!authorization ? null : undefined);
+            const owner = identity.userId;
             const now = Date.now();
-            const previous = tracked && owner !== undefined && typeof requestedId === 'string' ? conversations.get(requestedId) : null;
+            const previous = tracked && typeof requestedId === 'string' ? conversations.get(requestedId) : null;
             const session = previous && previous.owner === owner && previous.expiresAt > now ? previous : null;
             const reset = tracked && requestedId && !session;
             const body = reset ? { ...req.body, context: {}, history: [], selectedCourseIds: [] } : req.body;
-            const state = tracked && owner !== undefined ? session?.state || {} : null;
+            const state = tracked ? session?.state || {} : null;
             const { conversationState, ...answer } = await advisor.chat(body, identity, state);
             let conversationId;
-            if (conversationState && tracked && owner !== undefined) {
+            if (conversationState && tracked) {
                 if (session) conversations.delete(requestedId);
                 if (conversations.size >= MAX_CONVERSATIONS) conversations.delete(conversations.keys().next().value);
                 conversationId = session ? requestedId : randomUUID();

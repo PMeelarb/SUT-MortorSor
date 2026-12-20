@@ -15,11 +15,12 @@ const { createAdvisorProfileReader } = require('./src/services/advisorProfile');
 const { createGradeStorage, createGradeHandlers } = require('./src/services/gradeStorage');
 const { AUDIO_TYPES, MAX_AUDIO_BYTES, createTranscriber, createTranscribeHandler } = require('./src/services/speechToText');
 const { createChatHistoryStore, createChatHistoryHandlers } = require('./src/services/chatHistory');
+const { createRateLimiter, aiLimits, allowedOrigins } = require('./src/services/aiAccess');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(cors()); 
+app.use(cors({ origin: allowedOrigins(process.env) }));
 app.use('/api/grades', express.json({ limit: '1mb' }));
 app.use('/api/ai/transcribe', express.raw({ type: Object.keys(AUDIO_TYPES), limit: MAX_AUDIO_BYTES }));
 app.use(express.json()); 
@@ -103,8 +104,10 @@ const transcribeVoice = createTranscribeHandler(readAdvisorProfile, createTransc
         file: await OpenAI.toFile(audio, filename, { type }),
         model: process.env.GROQ_STT_MODEL || 'whisper-large-v3',
         temperature: 0, response_format: 'verbose_json', prompt, ...(language ? { language } : {})
-    }, { timeout: 30000 })));
-const aiChatController = createAIChatController(aiAdvisor, readAdvisorProfile, { history: chatHistory, titleFor: titleChat });
+    }, { timeout: 30000 })), createRateLimiter(aiLimits(process.env)));
+const aiChatController = createAIChatController(aiAdvisor, readAdvisorProfile, {
+    history: chatHistory, titleFor: titleChat, limit: createRateLimiter(aiLimits(process.env))
+});
 const historyHandlers = createChatHistoryHandlers(chatHistory);
 const gradeHandlers = createGradeHandlers(createGradeStorage({
     url: process.env.SUPABASE_URL,

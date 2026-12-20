@@ -320,7 +320,7 @@ window.sendAIMessage = async function() {
         }
         const bubble = appendAIChatMessage(result.reply);
         renderAIReplyDetails(bubble, result);
-        // No save result means the Backend did not see a valid sign-in.
+        // A signed-in chat without a save result was not saved.
         showAIHistoryResult(bubble, result.history || (saveHistory ? { saved: false } : null));
         if (matchesView && Array.isArray(result.actions) && result.actions.length) {
             const button = document.createElement('button');
