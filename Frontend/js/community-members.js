@@ -24,6 +24,12 @@ window.openGroupInfo = async function() {
 
     document.getElementById('info-group-type').innerHTML = currentRoomIsPrivate ? '<i class="fa-solid fa-lock"></i> กลุ่มส่วนตัว' : '<i class="fa-solid fa-globe"></i> กลุ่มสาธารณะ';
     document.getElementById('default-group-icon').className = 'fa-solid fa-users';
+    showGroupInfoPicture(null);
+    const pictureRoomId = currentChatRoomId;
+    supabaseClient.from('chat_rooms').select('room_image').eq('id', pictureRoomId).maybeSingle().then(({ data, error }) => {
+        if (error) return console.error('โหลดรูปกลุ่มไม่สำเร็จ:', error.message);
+        if (pictureRoomId === currentChatRoomId) showGroupInfoPicture(data?.room_image);
+    });
     const isAdmin = currentRoomRole === 'admin';
     document.getElementById('btn-edit-group-name').style.display = isAdmin ? 'block' : 'none';
     if(document.getElementById('btn-edit-group-avatar')) document.getElementById('btn-edit-group-avatar').style.display = isAdmin ? 'flex' : 'none';
@@ -323,6 +329,61 @@ window.handleJoinRequest = async function(targetId, newStatus) {
     fetchGroupMembers(); 
 };
 
+function showGroupInfoPicture(picture) {
+    const image = document.getElementById('group-avatar-img');
+    const icon = document.getElementById('default-group-icon');
+    if (!image || !icon) return;
+    if (isGroupPicture(picture)) {
+        image.src = picture;
+        image.style.display = 'block';
+        icon.style.display = 'none';
+    } else {
+        image.removeAttribute('src');
+        image.style.display = 'none';
+        icon.style.display = '';
+    }
+}
+
+// แอดมินเปลี่ยนรูปกลุ่ม (สิทธิ์จริงตรวจที่ฐานข้อมูล: chat_rooms_rename + GRANT UPDATE (room_image))
+window.changeGroupAvatar = async function(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = '';
+    const roomId = currentChatRoomId;
+    if (!file || !roomId) return;
+    if (currentRoomRole !== 'admin') return window.showAppNotice('เฉพาะแอดมินของกลุ่มเท่านั้นที่เปลี่ยนรูปได้ครับ');
+    try {
+        const picture = await makeGroupPicture(file);
+        const { data, error } = await supabaseClient.from('chat_rooms').update({ room_image: picture }).eq('id', roomId).select('id');
+        if (error) throw error;
+        if (!data || data.length === 0) throw new Error('คุณไม่มีสิทธิ์เปลี่ยนรูปกลุ่มนี้');
+        if (roomId === currentChatRoomId) showGroupInfoPicture(picture);
+        await loadChatRooms();
+    } catch (error) { window.showAppNotice('เปลี่ยนรูปกลุ่มไม่สำเร็จ: ' + error.message); }
+};
+
+function clearCurrentRoomView() {
+    closeModal('modal-group-info');
+    document.querySelector('.chat-history').innerHTML = `<div style="text-align:center; color:#999; margin-top:50px;">เลือกกลุ่มแชทด้านซ้ายเพื่อเริ่มพูดคุย</div>`;
+    document.getElementById('current-room-title').innerText = "ยังไม่ได้เลือกกลุ่ม";
+    document.getElementById('btn-group-info').style.display = 'none';
+    loadChatRooms();
+}
+
+// แอดมินลบกลุ่ม: ฟังก์ชัน delete_my_group ในฐานข้อมูลลบข้อความ สมาชิก และห้องพร้อมกัน
+window.deleteCurrentGroup = async function() {
+    const roomId = currentChatRoomId;
+    if (!roomId || (currentActualRoomName || '').startsWith('DM_')) return;
+    if (currentRoomRole !== 'admin') return window.showAppNotice('เฉพาะแอดมินของกลุ่มเท่านั้นที่ลบกลุ่มได้ครับ');
+    const groupName = document.getElementById('info-group-name').innerText;
+    if (!await window.confirmAppAction(`ต้องการลบกลุ่ม "${groupName}" ใช่ไหมครับ ข้อความและสมาชิกทั้งหมดจะหายไป และกู้คืนไม่ได้`, { title: 'ลบกลุ่ม', confirmText: 'ลบกลุ่ม', tone: 'danger' })) return;
+    if (roomId !== currentChatRoomId) return;
+    const { error } = await supabaseClient.rpc('delete_my_group', { target_room: roomId });
+    if (error) return window.showAppNotice('ลบกลุ่มไม่สำเร็จ: ' + error.message);
+    clearCurrentRoomView();
+    showSuccessModal('สำเร็จ!', `ลบกลุ่ม "${groupName}" เรียบร้อยแล้วครับ`);
+};
+
 window.leaveCurrentGroup = async function() {
     const myId = localStorage.getItem('sut_student_id');
     const roomId = currentChatRoomId;
@@ -330,11 +391,7 @@ window.leaveCurrentGroup = async function() {
     if (myId !== localStorage.getItem('sut_student_id') || roomId !== currentChatRoomId) return;
     const { error } = await supabaseClient.from('chat_room_members').delete().eq('room_id', roomId).eq('student_id', myId);
     if (error) return window.showAppNotice('ออกจากกลุ่มไม่สำเร็จ กรุณาลองใหม่ครับ');
-    closeModal('modal-group-info');
-    document.querySelector('.chat-history').innerHTML = `<div style="text-align:center; color:#999; margin-top:50px;">เลือกกลุ่มแชทด้านซ้ายเพื่อเริ่มพูดคุย</div>`;
-    document.getElementById('current-room-title').innerText = "ยังไม่ได้เลือกกลุ่ม";
-    document.getElementById('btn-group-info').style.display = 'none';
-    loadChatRooms(); 
+    clearCurrentRoomView();
 };
 
 async function loadFriendsData() {

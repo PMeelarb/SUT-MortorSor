@@ -64,7 +64,7 @@ async function loadChatRooms() {
             roomContainer.innerHTML = '<div style="padding: 20px; text-align: center; color: #9ca3af; font-size: 13px;">ยังไม่มีการพูดคุย</div>';
         } else {
             const roomIds = myMemberships.map(m => m.room_id);
-            const { data: rooms, error: roomErr } = await supabaseClient.from('chat_rooms').select('id, name, is_private').in('id', roomIds);
+            const { data: rooms, error: roomErr } = await supabaseClient.from('chat_rooms').select('id, name, is_private, room_image').in('id', roomIds);
             if (roomErr) throw roomErr;
 
             // ดึงข้อมูลการปักหมุดจากความจำเบราว์เซอร์
@@ -105,6 +105,8 @@ async function loadChatRooms() {
                     avatarBg = room.is_private ? 'linear-gradient(135deg, #a78bfa, #8b5cf6)' : 'linear-gradient(135deg, #fca5a5, #ef4444)';
                     avatarColor = 'white';
                     initial = room.is_private ? '<i class="fa-solid fa-lock" style="font-size:16px;"></i>' : '<i class="fa-solid fa-users" style="font-size:16px;"></i>';
+                    // isGroupPicture รับเฉพาะ data:image/jpeg;base64 ที่มีแต่ตัวอักษร base64 จึงใส่ใน src ได้ปลอดภัย
+                    if (isGroupPicture(room.room_image)) initial = `<img src="${room.room_image}" alt="" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">`;
                 }
 
                 const isActive = currentChatRoomId === room.id;
@@ -236,6 +238,74 @@ function subscribeToChat(roomId) {
         .subscribe();
 }
 
+// ==========================================
+// 🖼️ รูปกลุ่ม: ย่อเป็น JPEG 160×160 ในเบราว์เซอร์ก่อนเก็บลง chat_rooms.room_image
+// (ฐานข้อมูลรับเฉพาะ JPEG แบบ data URL ไม่เกิน 150,000 ตัวอักษร ตาม migration 004)
+// ==========================================
+const GROUP_PICTURE_SIZE = 160;
+const GROUP_PICTURE_MAX_LENGTH = 150000;
+const GROUP_PICTURE_MAX_FILE_BYTES = 10 * 1024 * 1024;
+let pendingGroupPicture = null;
+
+function isGroupPicture(value) {
+    return typeof value === 'string' && value.length <= GROUP_PICTURE_MAX_LENGTH && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value);
+}
+
+function makeGroupPicture(file) {
+    return new Promise((resolve, reject) => {
+        if (!file || !String(file.type).startsWith('image/')) return reject(new Error('กรุณาเลือกไฟล์รูปภาพครับ'));
+        if (file.size > GROUP_PICTURE_MAX_FILE_BYTES) return reject(new Error('รูปใหญ่เกิน 10 MB ครับ'));
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => {
+            URL.revokeObjectURL(url);
+            const side = Math.min(image.naturalWidth, image.naturalHeight);
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = GROUP_PICTURE_SIZE;
+            const context = canvas.getContext('2d');
+            context.fillStyle = '#ffffff'; // พื้นโปร่งใสของ PNG จะเป็นสีขาวแทนสีดำ
+            context.fillRect(0, 0, GROUP_PICTURE_SIZE, GROUP_PICTURE_SIZE);
+            context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, GROUP_PICTURE_SIZE, GROUP_PICTURE_SIZE);
+            const picture = canvas.toDataURL('image/jpeg', 0.82);
+            if (!isGroupPicture(picture)) return reject(new Error('แปลงรูปไม่สำเร็จ กรุณาลองรูปอื่นครับ'));
+            resolve(picture);
+        };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('เปิดไฟล์รูปนี้ไม่ได้ กรุณาลองรูปอื่นครับ')); };
+        image.src = url;
+    });
+}
+
+function showNewGroupPicturePreview() {
+    const preview = document.getElementById('group-image-preview');
+    if (!preview) return;
+    const icon = preview.querySelector('i');
+    let image = preview.querySelector('img');
+    if (!pendingGroupPicture) {
+        image?.remove();
+        if (icon) icon.style.display = '';
+        return;
+    }
+    if (!image) {
+        image = document.createElement('img');
+        image.alt = '';
+        image.style.cssText = 'width: 100%; height: 100%; object-fit: cover;';
+        preview.appendChild(image);
+    }
+    image.src = pendingGroupPicture;
+    if (icon) icon.style.display = 'none';
+}
+
+window.previewGroupImage = async function(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = ''; // เลือกรูปเดิมซ้ำได้
+    if (!file) return;
+    try {
+        pendingGroupPicture = await makeGroupPicture(file);
+        showNewGroupPicturePreview();
+    } catch (error) { window.showAppNotice(error.message); }
+};
+
 window.createNewGroup = async function() {
     const nameInput = document.getElementById('new-group-name');
     const typeSelect = document.getElementById('new-group-type');
@@ -246,7 +316,7 @@ window.createNewGroup = async function() {
     const studentId = localStorage.getItem('sut_student_id');
 
     try {
-        const { data: newRoom, error: roomError } = await supabaseClient.from('chat_rooms').insert([{ name: groupName, is_private: isPrivate, created_by: studentId }]).select().single();
+        const { data: newRoom, error: roomError } = await supabaseClient.from('chat_rooms').insert([{ name: groupName, is_private: isPrivate, created_by: studentId, room_image: pendingGroupPicture }]).select().single();
         if (roomError) throw roomError;
         const { error: memberError } = await supabaseClient.from('chat_room_members').insert([{ room_id: newRoom.id, student_id: studentId, role: 'admin', status: 'joined' }]);
         if (memberError) throw memberError;
@@ -254,6 +324,8 @@ window.createNewGroup = async function() {
         showSuccessModal('สำเร็จ!', `สร้างกลุ่ม "${groupName}" สำเร็จ!`);
         document.getElementById('modal-create-group').style.display = 'none';
         nameInput.value = '';
+        pendingGroupPicture = null;
+        showNewGroupPicturePreview();
         loadChatRooms();
     } catch (error) { window.showAppNotice("เกิดข้อผิดพลาดในการสร้างกลุ่ม: " + error.message); }
 };
