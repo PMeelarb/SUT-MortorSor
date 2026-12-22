@@ -9,12 +9,15 @@ function initReviewSystem() {
     const backBtn = document.getElementById('back-to-reviews');
     const courseTitle = document.getElementById('review-course-title');
     const commentsGrid = document.getElementById('review-comments-grid');
+    const myReviewsBtn = document.getElementById('btn-my-reviews');
+    const myReviewsLabel = myReviewsBtn ? myReviewsBtn.textContent : '';
 
     let courseRatings = {};
     let typingTimer;
     let currentReviewCode = '';
     let currentReviewName = '';
     let selectedRating = 0;
+    let showingMyReviews = false;
 
     async function fetchAllRatings() {
         const { data, error } = await supabaseClient.from('course_reviews').select('course_code, rating');
@@ -48,6 +51,7 @@ function initReviewSystem() {
         if (!reviewGrid) return;
         try {
             const { rows: courses, metadata } = await getMasterCourseCatalog();
+            if (showingMyReviews) return;
             reviewGrid.innerHTML = '';
 
             if (courses.length > 0) {
@@ -96,6 +100,58 @@ function initReviewSystem() {
         } catch (error) {
             showCourseSearchStatus(error.message);
         }
+    }
+
+    // ปุ่ม "รีวิวรายวิชาของคุณ": สลับ grid ไปแสดงเฉพาะวิชาที่เรารีวิวไว้ และกดอีกครั้งเพื่อกลับ
+    function stopShowingMyReviews() {
+        showingMyReviews = false;
+        if (myReviewsBtn) myReviewsBtn.textContent = myReviewsLabel;
+    }
+
+    async function showMyReviews() {
+        const myId = localStorage.getItem('sut_student_id');
+        if (!myId) return window.showAppNotice('กรุณาเข้าสู่ระบบก่อนดูรีวิวของคุณครับ');
+        clearTimeout(typingTimer);
+        showingMyReviews = true;
+        myReviewsBtn.textContent = 'ดูรายวิชาทั้งหมด';
+        showCourseSearchStatus('กำลังโหลดรีวิวของคุณ...');
+        try {
+            const { data: reviews, error } = await supabaseClient.from('course_reviews')
+                .select('course_code, rating, review_text, created_at').eq('student_id', myId)
+                .order('created_at', { ascending: false });
+            if (error) throw new Error('โหลดรีวิวของคุณไม่สำเร็จ: ' + error.message);
+            const { rows } = await getMasterCourseCatalog();
+            if (!showingMyReviews || myId !== localStorage.getItem('sut_student_id')) return;
+            if (!reviews || reviews.length === 0) return showCourseSearchStatus('คุณยังไม่ได้รีวิวรายวิชาไหนเลยครับ');
+
+            const names = new Map();
+            (rows || []).forEach(c => { if (c.COURSECODE && c.COURSENAME && !names.has(c.COURSECODE)) names.set(c.COURSECODE, c.COURSENAME); });
+            reviewGrid.innerHTML = '';
+            reviews.forEach(rev => {
+                const name = names.get(rev.course_code) || '';
+                const card = document.createElement('div');
+                card.className = 'review-card';
+                card.innerHTML = `
+                    <div style="display: flex; align-items: center; margin-bottom: 12px;">${generateStars(Number(rev.rating) || 0)}</div>
+                    <h3 style="font-size: 18px; color: #111; margin: 0 0 8px 0;">${escapeCourseHTML(window.formatCourseCodeDisplay(rev.course_code))}</h3>
+                    <div style="font-size: 14px; color: #4b5563; font-weight: 500; margin-bottom: 5px;">${escapeCourseHTML(name)}</div>
+                    <div style="font-size: 13px; color: #6b7280; margin-top: 10px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">${escapeCourseHTML(rev.review_text)}</div>
+                    <div style="font-size: 12px; color: #9ca3af; margin-top: 15px;">คลิกเพื่อดูรายละเอียดการรีวิว</div>
+                `;
+                card.onclick = () => openCourseDetail(rev.course_code, name);
+                reviewGrid.appendChild(card);
+            });
+        } catch (error) {
+            if (showingMyReviews) showCourseSearchStatus(error.message);
+        }
+    }
+
+    if (myReviewsBtn) {
+        myReviewsBtn.addEventListener('click', () => {
+            if (!showingMyReviews) return showMyReviews();
+            stopShowingMyReviews();
+            fetchCoursesFromAPI(searchInput?.value || '');
+        });
     }
 
     async function openCourseDetail(code, name) {
@@ -210,13 +266,17 @@ function initReviewSystem() {
 
     if(searchInput) {
         searchInput.addEventListener('input', (e) => {
+            stopShowingMyReviews();
             reviewGrid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 40px; color: #9ca3af;"><i class="fa-solid fa-spinner fa-spin"></i> กำลังค้นหา...</div>';
             clearTimeout(typingTimer);
             typingTimer = setTimeout(() => { fetchCoursesFromAPI(e.target.value); }, 400); 
         });
     }
 
-    if(backBtn) backBtn.addEventListener('click', () => { detailPage.style.display = 'none'; mainPage.style.display = 'block'; });
+    if(backBtn) backBtn.addEventListener('click', () => {
+        detailPage.style.display = 'none'; mainPage.style.display = 'block';
+        if (showingMyReviews) showMyReviews(); // อาจเพิ่งลบหรือเขียนรีวิวในหน้ารายละเอียด
+    });
 
     fetchAllRatings();
 }
