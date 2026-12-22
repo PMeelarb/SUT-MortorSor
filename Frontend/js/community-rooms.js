@@ -45,15 +45,11 @@ async function loadChatRooms() {
         const { data: myMemberships, error: memberErr } = await supabaseClient.from('chat_room_members').select('room_id').eq('student_id', myId).eq('status', 'joined');
         if (memberErr) throw memberErr;
 
-        // ปรับ Header เป็นคำว่า "แชท" และทำ UI ให้ดูโมเดิร์น สว่างตา
+        // หัวรายการ "แชท" และกล่องรายชื่อห้อง (สไตล์อยู่ใน community.css)
         if (sidebarList) {
-            sidebarList.style.backgroundColor = '#ffffff';
-            sidebarList.style.borderRight = '1px solid #e5e7eb';
             sidebarList.innerHTML = `
-                <div style="padding: 20px 15px 10px 15px; font-size: 22px; font-weight: 700; color: #111827; display: flex; justify-content: space-between; align-items: center; background: #ffffff; z-index: 10; position: sticky; top: 0;">
-                    แชท
-                </div>
-                <div id="room-list-container" style="padding: 10px; overflow-y: auto; height: calc(100% - 60px);"></div>
+                <div class="community-pane-title">แชท</div>
+                <div id="room-list-container"></div>
             `;
         }
         
@@ -61,7 +57,7 @@ async function loadChatRooms() {
         if (!roomContainer) return;
 
         if (!myMemberships || myMemberships.length === 0) {
-            roomContainer.innerHTML = '<div style="padding: 20px; text-align: center; color: #9ca3af; font-size: 13px;">ยังไม่มีการพูดคุย</div>';
+            roomContainer.innerHTML = '<div class="community-empty">ยังไม่มีการพูดคุย</div>';
         } else {
             const roomIds = myMemberships.map(m => m.room_id);
             const { data: rooms, error: roomErr } = await supabaseClient.from('chat_rooms').select('id, name, is_private, room_image').in('id', roomIds);
@@ -80,52 +76,35 @@ async function loadChatRooms() {
             });
 
             sortedRooms.forEach(room => {
-                let isPinned = pinnedChats.includes(room.id);
-                let pinIconHtml = isPinned ? 
-                    `<i class="fa-solid fa-thumbtack" style="color: #F05A28; font-size: 14px; transform: rotate(45deg);"></i>` : 
-                    `<i class="fa-solid fa-thumbtack" style="color: #d1d5db; font-size: 14px; opacity: 0; transition: 0.2s;" class="pin-icon"></i>`;
-
+                const isPinned = pinnedChats.includes(room.id);
+                const isActive = currentChatRoomId === room.id;
                 let displayName = room.name;
-                let initial = room.name.charAt(0).toUpperCase();
-                let avatarBg = '#f3f4f6';
-                let avatarColor = '#4b5563';
-                let statusDot = '';
+                let avatarClass = room.is_private ? 'room-avatar--private' : 'room-avatar--public';
+                let avatarHtml = room.is_private ? '<i class="fa-solid fa-lock" aria-hidden="true"></i>' : '<i class="fa-solid fa-users" aria-hidden="true"></i>';
 
-                // สร้างสไตล์รูปโปรไฟล์แบบกลมโต สไตล์ Messenger / Instagram
                 if (room.name.startsWith('DM_')) {
                     const ids = room.name.replace('DM_', '').split('_');
                     const friendId = ids[0] === myId ? ids[1] : ids[0];
                     displayName = `${friendId}`;
-                    initial = escapeCourseHTML(friendId.charAt(0).toUpperCase());
-                    avatarBg = 'linear-gradient(135deg, #60a5fa, #3b82f6)';
-                    avatarColor = 'white';
-                    statusDot = `<div style="position:absolute; bottom: 0px; right: 0px; width: 13px; height: 13px; background: #10b981; border: 2.5px solid white; border-radius: 50%;"></div>`;
-                } else {
-                    // กลุ่มทั่วไป
-                    avatarBg = room.is_private ? 'linear-gradient(135deg, #a78bfa, #8b5cf6)' : 'linear-gradient(135deg, #fca5a5, #ef4444)';
-                    avatarColor = 'white';
-                    initial = room.is_private ? '<i class="fa-solid fa-lock" style="font-size:16px;"></i>' : '<i class="fa-solid fa-users" style="font-size:16px;"></i>';
+                    avatarClass = 'room-avatar--dm';
+                    avatarHtml = `${escapeCourseHTML(friendId.charAt(0).toUpperCase())}<span class="room-avatar__online"></span>`;
+                } else if (isGroupPicture(room.room_image)) {
                     // isGroupPicture รับเฉพาะ data:image/jpeg;base64 ที่มีแต่ตัวอักษร base64 จึงใส่ใน src ได้ปลอดภัย
-                    if (isGroupPicture(room.room_image)) initial = `<img src="${room.room_image}" alt="" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">`;
+                    avatarHtml = `<img src="${room.room_image}" alt="">`;
                 }
 
-                const isActive = currentChatRoomId === room.id;
-                const activeBg = isActive ? "#fef2f2" : "transparent";
-
+                const pinLabel = isPinned ? 'เลิกปักหมุด' : 'ปักหมุด';
                 roomContainer.insertAdjacentHTML('beforeend', `
-                    <div class="chat-room-item" style="padding: 10px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 12px; transition: background 0.2s; margin-bottom: 4px; background: ${activeBg};" onmouseover="this.style.background='#f3f4f6'; this.querySelector('.pin-icon')?.style.setProperty('opacity', '1');" onmouseout="if(!${isActive}) this.style.background='transparent'; if(!${isPinned}) this.querySelector('.pin-icon')?.style.setProperty('opacity', '0');">
-                        <div style="display: flex; align-items: center; gap: 12px; overflow: hidden; width: 100%;">
-                            <div style="width: 50px; height: 50px; min-width: 50px; border-radius: 50%; background: ${avatarBg}; color: ${avatarColor}; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold; position: relative; box-shadow: 0 2px 5px rgba(0,0,0,0.08);">
-                                ${initial}
-                                ${statusDot}
-                            </div>
-                            <div style="display: flex; flex-direction: column; overflow: hidden; justify-content: center;">
-                                <span style="font-size: 15px; font-weight: ${isActive || isPinned ? '600' : '500'}; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2;">${escapeCourseHTML(displayName)}</span>
-                                <span style="font-size: 13px; color: ${isActive ? '#F05A28' : '#6b7280'}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px;">แตะเพื่อเปิดแชท...</span>
+                    <div class="chat-room-item${isActive ? ' is-active' : ''}${isPinned ? ' is-pinned' : ''}">
+                        <div class="room-main">
+                            <div class="room-avatar ${avatarClass}">${avatarHtml}</div>
+                            <div class="room-text">
+                                <span class="room-name">${escapeCourseHTML(displayName)}</span>
+                                <span class="room-hint">แตะเพื่อเปิดแชท...</span>
                             </div>
                         </div>
-                        <button style="background: transparent; border: none; cursor: pointer; padding: 5px; display: flex; align-items: center; justify-content: center;" title="${isPinned ? 'เลิกปักหมุด' : 'ปักหมุด'}">
-                            ${pinIconHtml}
+                        <button type="button" class="room-pin" title="${pinLabel}" aria-label="${pinLabel}">
+                            <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
                         </button>
                     </div>
                 `);
@@ -180,13 +159,7 @@ function renderSingleMessage(msg) {
     const isMe = msg.sender_id === myId;
 
     const msgDiv = document.createElement('div');
-    msgDiv.style.padding = '10px 15px';
-    msgDiv.style.borderRadius = isMe ? '10px 10px 0 10px' : '10px 10px 10px 0';
-    msgDiv.style.marginBottom = '10px';
-    msgDiv.style.width = 'fit-content';
-    msgDiv.style.maxWidth = '70%';
-    msgDiv.style.wordBreak = 'break-word';
-    msgDiv.style.fontSize = '14px';
+    msgDiv.className = isMe ? 'community-msg is-mine' : 'community-msg';
 
     // เช็คว่าข้อความนี้เป็นการแชร์ตารางเรียน (ซ่อนโค้ดไว้ใต้คำว่า SYS_SHARE)
     if (msg.message && msg.message.startsWith('SYS_SHARE:')) {
@@ -194,22 +167,16 @@ function renderSingleMessage(msg) {
             const jsonStr = msg.message.replace('SYS_SHARE:', '');
             const payload = JSON.parse(jsonStr);
             
-            msgDiv.style.background = isMe ? '#F05A28' : '#ffffff';
-            msgDiv.style.color = isMe ? 'white' : '#333';
-            msgDiv.style.marginLeft = isMe ? 'auto' : '0';
-            msgDiv.style.border = isMe ? 'none' : '1px solid #e5e7eb';
-            msgDiv.style.boxShadow = '0 2px 5px rgba(0,0,0,0.05)';
+            const headerHtml = isMe ? '' : `<strong class="community-msg__sender"><i class="fa-solid fa-user" aria-hidden="true"></i> ${escapeCourseHTML(msg.sender_id)}</strong>`;
 
-            let headerHtml = isMe ? '' : `<strong style="font-size: 11px; color: #F05A28; display: block; margin-bottom: 8px;"><i class="fa-solid fa-user"></i> ${escapeCourseHTML(msg.sender_id)}</strong>`;
-            
             msgDiv.innerHTML = `
                 ${headerHtml}
-                <div style="background: ${isMe ? 'rgba(255,255,255,0.2)' : '#f9fafb'}; padding: 12px; border-radius: 8px; text-align: center; border: 1px solid ${isMe ? 'rgba(255,255,255,0.3)' : '#e5e7eb'}; min-width: 220px;">
-                    <div style="font-size: 32px; margin-bottom: 5px;">📅</div>
-                    <div style="font-weight: 600; margin-bottom: 2px;">ตารางเรียนของ${isMe ? 'ฉัน' : 'เพื่อน'}</div>
-                    <div style="font-size: 12px; margin-bottom: 12px; opacity: 0.9;">ปี ${escapeCourseHTML(payload.year)} เทอม ${escapeCourseHTML(payload.sem)}</div>
-                    <button style="background: ${isMe ? 'white' : '#10b981'}; color: ${isMe ? '#F05A28' : 'white'}; border: none; padding: 8px 15px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: 'Prompt', sans-serif; width: 100%; transition: 0.2s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
-                        <i class="fa-solid fa-download"></i> ${isMe ? 'เช็คข้อมูลตาราง' : 'ดึงตารางนี้ลงระบบ'}
+                <div class="share-card">
+                    <div class="share-card__icon" aria-hidden="true">📅</div>
+                    <div class="share-card__title">ตารางเรียนของ${isMe ? 'ฉัน' : 'เพื่อน'}</div>
+                    <div class="share-card__meta">ปี ${escapeCourseHTML(payload.year)} เทอม ${escapeCourseHTML(payload.sem)}</div>
+                    <button type="button">
+                        <i class="fa-solid fa-download" aria-hidden="true"></i> ${isMe ? 'เช็คข้อมูลตาราง' : 'ดึงตารางนี้ลงระบบ'}
                     </button>
                 </div>
             `;
@@ -220,9 +187,9 @@ function renderSingleMessage(msg) {
     } else {
         // ข้อความแชทปกติ
         if (isMe) {
-            msgDiv.style.background = '#F05A28'; msgDiv.style.color = 'white'; msgDiv.style.marginLeft = 'auto'; msgDiv.innerText = msg.message;
+            msgDiv.innerText = msg.message;
         } else {
-            msgDiv.style.background = '#E0E0E0'; msgDiv.style.color = '#333'; msgDiv.innerHTML = `<strong style="font-size: 11px; color: #F05A28; display: block; margin-bottom: 2px;">${escapeCourseHTML(msg.sender_id)}</strong>${escapeCourseHTML(msg.message)}`;
+            msgDiv.innerHTML = `<strong class="community-msg__sender">${escapeCourseHTML(msg.sender_id)}</strong>${escapeCourseHTML(msg.message)}`;
         }
     }
 

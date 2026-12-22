@@ -312,18 +312,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const chatInput = document.getElementById('community-msg-input');
         if (chatInput && chatInput.parentElement && !document.getElementById('btn-share-schedule')) {
             const wrapper = chatInput.parentElement;
-            wrapper.style.display = 'flex';
-            wrapper.style.alignItems = 'center';
-            wrapper.style.gap = '10px';
-            
             const shareBtn = document.createElement('button');
+            shareBtn.type = 'button';
             shareBtn.id = 'btn-share-schedule';
-            shareBtn.innerHTML = '<i class="fa-solid fa-calendar-plus"></i>';
+            shareBtn.className = 'community-share-btn';
+            shareBtn.innerHTML = '<i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>';
             shareBtn.title = 'แชร์ตารางเรียนให้เพื่อน';
-            shareBtn.style.cssText = 'background: #10b981; color: white; border: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer; flex-shrink: 0; transition: 0.2s; box-shadow: 0 2px 5px rgba(0,0,0,0.1);';
-            
-            shareBtn.onmouseover = () => shareBtn.style.transform = 'scale(1.1)';
-            shareBtn.onmouseout = () => shareBtn.style.transform = 'scale(1)';
+            shareBtn.setAttribute('aria-label', 'แชร์ตารางเรียนให้เพื่อน');
             shareBtn.onclick = window.shareMyScheduleToChat;
             
             wrapper.insertBefore(shareBtn, chatInput);

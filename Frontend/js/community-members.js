@@ -364,7 +364,7 @@ window.changeGroupAvatar = async function(event) {
 
 function clearCurrentRoomView() {
     closeModal('modal-group-info');
-    document.querySelector('.chat-history').innerHTML = `<div style="text-align:center; color:#999; margin-top:50px;">เลือกกลุ่มแชทด้านซ้ายเพื่อเริ่มพูดคุย</div>`;
+    document.querySelector('.chat-history').innerHTML = `<div class="community-empty community-empty--chat"><i class="fa-solid fa-comments" aria-hidden="true"></i>เลือกกลุ่มแชทด้านซ้ายเพื่อเริ่มพูดคุย</div>`;
     document.getElementById('current-room-title').innerText = "ยังไม่ได้เลือกกลุ่ม";
     document.getElementById('btn-group-info').style.display = 'none';
     loadChatRooms();
@@ -425,12 +425,12 @@ async function loadFriendsData() {
             pendingReqs.forEach(req => {
                 const name = profileMap.get(req.requester_id) || 'ไม่ระบุชื่อ';
                 reqContainer.insertAdjacentHTML('beforeend', `
-                    <div style="background: white; border: 1px solid #e5e7eb; padding: 10px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
-                        <div style="font-weight: 600; font-size: 13px; color: #111;">${escapeCourseHTML(req.requester_id)}</div>
-                        <div style="font-size: 11px; color: #6b7280; margin-bottom: 8px;">${escapeCourseHTML(name)}</div>
-                        <div style="display: flex; gap: 5px;">
-                            <button style="flex: 1; background: #10b981; color: white; border: none; padding: 6px; border-radius: 6px; font-size: 12px; cursor: pointer;">รับแอด</button>
-                            <button style="flex: 1; background: #f3f4f6; color: #4b5563; border: none; padding: 6px; border-radius: 6px; font-size: 12px; cursor: pointer;">ลบ</button>
+                    <div class="friend-request">
+                        <div class="friend-card__id">${escapeCourseHTML(req.requester_id)}</div>
+                        <div class="friend-card__name">${escapeCourseHTML(name)}</div>
+                        <div class="friend-request__actions">
+                            <button type="button">รับแอด</button>
+                            <button type="button">ลบ</button>
                         </div>
                     </div>`);
                 const [accept, reject] = reqContainer.lastElementChild.querySelectorAll('button');
@@ -441,19 +441,19 @@ async function loadFriendsData() {
 
         document.getElementById('friends-count').innerText = `(${acceptedFriends ? acceptedFriends.length : 0})`;
         friendsContainer.innerHTML = '';
-        if (!acceptedFriends || acceptedFriends.length === 0) { friendsContainer.innerHTML = '<div style="text-align: center; font-size: 12px; color: #9ca3af; padding: 20px;">ยังไม่มีเพื่อนในระบบ</div>'; } 
+        if (!acceptedFriends || acceptedFriends.length === 0) { friendsContainer.innerHTML = '<div class="community-empty">ยังไม่มีเพื่อนในระบบ</div>'; } 
         else {
             acceptedFriends.forEach(f => {
                 const friendId = f.requester_id === myId ? f.receiver_id : f.requester_id;
                 const name = profileMap.get(friendId) || 'ไม่ระบุชื่อ';
                 friendsContainer.insertAdjacentHTML('beforeend', `
-                    <div style="display: flex; align-items: center; gap: 10px; padding: 10px; background: white; border: 1px solid #e5e7eb; border-radius: 8px; cursor: pointer;">
-                        <div style="width: 35px; height: 35px; background: #dbeafe; color: #2563eb; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 14px;">${escapeCourseHTML(friendId.substring(0, 1))}</div>
-                        <div style="flex: 1; overflow: hidden;">
-                            <div style="font-size: 13px; font-weight: 600; color: #111;">${escapeCourseHTML(friendId)}</div>
-                            <div style="font-size: 11px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeCourseHTML(name)}</div>
+                    <div class="friend-card">
+                        <div class="friend-card__avatar">${escapeCourseHTML(friendId.substring(0, 1))}</div>
+                        <div class="friend-card__text">
+                            <div class="friend-card__id">${escapeCourseHTML(friendId)}</div>
+                            <div class="friend-card__name">${escapeCourseHTML(name)}</div>
                         </div>
-                        <i class="fa-solid fa-comment-dots" style="color: #cbd5e1; font-size: 16px;"></i>
+                        <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
                     </div>`);
                 friendsContainer.lastElementChild.addEventListener('click', () => openDirectMessage(friendId, name));
             });

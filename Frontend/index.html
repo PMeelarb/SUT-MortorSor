@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="grade-calculator.css">
     <link rel="stylesheet" href="ai-chat-history.css">
     <link rel="stylesheet" href="voice-input.css">
+    <link rel="stylesheet" href="community.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body class="app-shell" inert>
@@ -399,8 +400,8 @@
                           <span id="current-room-title">ยังไม่ได้เลือกกลุ่ม</span>
                           <div style="display: flex; gap: 10px; align-items: center;">
                               <div id="room-action-container" style="display: flex; gap: 10px; align-items: center;">
-                                  <button id="btn-group-info" onclick="openGroupInfo()" style="display: none; background: #f3f4f6; border: none; width: 35px; height: 35px; border-radius: 50%; cursor: pointer; color: #4b5563; transition: 0.2s;">
-                                      <i class="fa-solid fa-circle-info" style="font-size: 18px;"></i>
+                                  <button type="button" id="btn-group-info" class="community-icon-btn" onclick="openGroupInfo()" style="display: none;" aria-label="ข้อมูลกลุ่ม" title="ข้อมูลกลุ่ม">
+                                      <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                                   </button>
                               </div>
                               <button id="toggle-anonymous-btn" class="anonymous-btn" onclick="toggleAnonymous()" style="display: none;">โหมดไม่ระบุตัวตน</button>
@@ -408,8 +409,8 @@
                       </div>
                       
                       <div class="chat-history" id="community-chat-history" style="flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; background: #f8f9fa;">
-                          <div style="text-align:center; color:#999; margin-top:50px;">
-                              <i class="fa-solid fa-comments" style="font-size: 40px; margin-bottom: 15px; opacity: 0.5;"></i><br>
+                          <div class="community-empty community-empty--chat">
+                              <i class="fa-solid fa-comments" aria-hidden="true"></i>
                               เลือกกลุ่มแชทด้านซ้ายเพื่อเริ่มพูดคุย
                           </div>
                       </div>
@@ -423,21 +424,21 @@
                   <div class="chat-sidebar-right">
                       <div class="action-buttons-grid">
                           <button class="action-btn" onclick="openModal('modal-add-friend')"><i class="fa-solid fa-user-plus"></i> ค้นหาเพื่อน/กลุ่ม</button>
-                          <button class="action-btn" onclick="openModal('modal-create-group')"><i class="fa-solid fa-cubes"></i> สร้างกลุ่ม</button>
+                          <button class="action-btn is-primary" onclick="openModal('modal-create-group')"><i class="fa-solid fa-cubes"></i> สร้างกลุ่ม</button>
                       </div>
                       <div id="friends-container" style="margin-top: 25px; text-align: left;">
                           <div id="friend-requests-section" style="display: none; margin-bottom: 25px;">
-                              <div style="font-size: 13px; font-weight: 600; color: #6b7280; margin-bottom: 10px;">
-                                  คำขอเป็นเพื่อน <span id="friend-request-count" style="background: #ef4444; color: white; padding: 2px 6px; border-radius: 10px; font-size: 11px;">0</span>
+                              <div class="community-side-label">
+                                  คำขอเป็นเพื่อน <span id="friend-request-count" class="community-badge">0</span>
                               </div>
-                              <div id="friend-requests-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+                              <div id="friend-requests-list" class="community-list"></div>
                           </div>
                           <div>
-                              <div style="font-size: 13px; font-weight: 600; color: #6b7280; margin-bottom: 10px;">
+                              <div class="community-side-label">
                                   เพื่อนของฉัน <span id="friends-count">(0)</span>
                               </div>
-                              <div id="friends-list" style="display: flex; flex-direction: column; gap: 8px;">
-                                  <div style="text-align: center; font-size: 12px; color: #9ca3af; padding: 20px;">กำลังโหลด...</div>
+                              <div id="friends-list" class="community-list">
+                                  <div class="community-empty">กำลังโหลด...</div>
                               </div>
                           </div>
                       </div>
@@ -517,26 +518,28 @@
     </div>
 
    <div id="modal-create-group" class="chat-modal" style="display: none;">
-        <div class="chat-modal-content" style="text-align: center;">
-            <span class="close-modal" onclick="closeModal('modal-create-group')">&times;</span>
-            <h3 style="margin-bottom: 20px;">สร้างกลุ่ม</h3>
-            <label for="group-image-upload" style="cursor: pointer; display: inline-block; margin-bottom: 15px; position: relative;">
-                <div id="group-image-preview" style="width: 80px; height: 80px; background: #f8f9fa; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto; overflow: hidden; border: 2px dashed #d1d5db; transition: all 0.2s;">
-                    <i class="fa-solid fa-image" style="font-size: 28px; color: #9ca3af;"></i>
-                </div>
-                <div style="position: absolute; bottom: 25px; right: -5px; background: #F05A28; color: white; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; border: 3px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.1);"><i class="fa-solid fa-plus"></i></div>
-                <div style="font-size: 12px; color: #6b7280; margin-top: 8px;">คลิกเพื่อเพิ่มรูป <span style="color: #9ca3af;">(ไม่บังคับ)</span></div>
+        <div class="chat-modal-content community-dialog" role="dialog" aria-modal="true" aria-labelledby="create-group-title">
+            <button type="button" class="close-modal" onclick="closeModal('modal-create-group')" aria-label="ปิด">&times;</button>
+            <h3 id="create-group-title">สร้างกลุ่ม</h3>
+            <p class="community-dialog__lead">ตั้งชื่อกลุ่มและเลือกว่าใครเข้าร่วมได้</p>
+            <label for="group-image-upload" class="group-picture-picker">
+                <span class="group-picture-picker__frame">
+                    <span id="group-image-preview" class="group-picture-picker__circle"><i class="fa-solid fa-image" aria-hidden="true"></i></span>
+                    <span class="group-picture-picker__badge" aria-hidden="true"><i class="fa-solid fa-camera"></i></span>
+                </span>
+                <span class="group-picture-picker__hint">เพิ่มรูปกลุ่ม <span>(ไม่บังคับ)</span></span>
             </label>
             <input type="file" id="group-image-upload" accept="image/*" style="display: none;" onchange="previewGroupImage(event)">
-            <input type="text" id="new-group-name" placeholder="ชื่อกลุ่ม..." style="width: 100%; padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 15px; font-family: 'Prompt', sans-serif;">
-            <div style="margin-bottom: 20px; text-align: left;">
-                <label style="font-size: 13px; color: #555; display: block; margin-bottom: 5px;">ประเภทกลุ่ม</label>
-                <select id="new-group-type" style="width: 100%; padding: 10px; border: 1px solid #e5e7eb; border-radius: 8px; font-family: 'Prompt', sans-serif; cursor: pointer;">
+            <label class="community-field" for="new-group-name">ชื่อกลุ่ม
+                <input type="text" id="new-group-name" placeholder="ชื่อกลุ่ม...">
+            </label>
+            <label class="community-field" for="new-group-type">ประเภทกลุ่ม
+                <select id="new-group-type">
                     <option value="public">🌐 กลุ่มสาธารณะ (ค้นหาเจอได้ทุกคน)</option>
                     <option value="private">🔒 กลุ่มส่วนตัว (ต้องเชิญเท่านั้น)</option>
                 </select>
-            </div>
-            <button onclick="createNewGroup()" style="background: #F05A28; color: white; border: none; padding: 12px 20px; border-radius: 8px; cursor: pointer; width: 100%; font-family: 'Prompt', sans-serif; font-weight: 500; font-size: 15px;">สร้างกลุ่ม</button>
+            </label>
+            <button type="button" class="community-primary" onclick="createNewGroup()">สร้างกลุ่ม</button>
         </div>
     </div>
     
