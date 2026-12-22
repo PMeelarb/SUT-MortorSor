@@ -23,6 +23,7 @@ function browser(auth = {}) {
     const sandbox = {
         supabaseClient, supabase: { createClient: () => supabaseClient },
         sutSupabaseConfig: { url: 'https://fixture.example.test', publishableKey: 'fixture-publishable' },
+        aiChatConfig: { apiBaseUrl: 'http://fixture.invalid' },
         location: { replace: url => navigation.push(url) },
         localStorage: {
             getItem: name => storage.get(name) ?? null,

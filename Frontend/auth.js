@@ -51,7 +51,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (facultySelect && majorSelect) {
         try {
             // 🔥 แก้ไข: เติม /api/programs ให้สมบูรณ์
-            const response = await fetch('http://localhost:3000/api/programs');
+            const response = await fetch(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/programs`);
             const result = await response.json();
             
             if (result.status === 'success') {
@@ -105,7 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const submit = form?.querySelector('button[type="submit"]');
             if (submit) submit.disabled = true;
         }
-        window.showAppNotice('กรุณาตั้งค่า Frontend/supabase.local.js และลองโหลดหน้าใหม่', { title: 'ระบบบัญชียังไม่พร้อม' });
+        window.showAppNotice('กรุณาตั้งค่า Frontend/js/site-config.js และลองโหลดหน้าใหม่', { title: 'ระบบบัญชียังไม่พร้อม' });
         return;
     }
     
