@@ -209,6 +209,12 @@ async function termEvidence(connection, outFormat, schema, scope, termOfferings,
             found: plan.length > 0, published: termOfferings.term.published }) };
 }
 
+// The exact programs a student can pick from when faculty and major match several.
+function programChoices(rows) {
+    return rows.map(row => ({ name: String(row.PROGRAMNAME ?? '').trim(), curriculumYear: Number(row.PROGRAMYEAR) }))
+        .filter(choice => choice.name && Number.isInteger(choice.curriculumYear));
+}
+
 async function findProgram(connection, outFormat, table, context) {
     const programs = await connection.execute(`
         SELECT p.PROGRAMID, p.PROGRAMNAME, p.PROGRAMYEAR, f.FACULTYNAME
@@ -228,7 +234,8 @@ async function findProgram(connection, outFormat, table, context) {
     if (programs.rows.length === 1) return { program: programs.rows[0] };
     return {
         program: null, status: programs.rows.length ? 'ambiguous_program' : 'program_not_found',
-        curriculumYears: [...new Set(programs.rows.map(row => Number(row.PROGRAMYEAR)))].filter(Number.isInteger)
+        curriculumYears: [...new Set(programs.rows.map(row => Number(row.PROGRAMYEAR)))].filter(Number.isInteger),
+        programChoices: programChoices(programs.rows)
     };
 }
 
@@ -306,7 +313,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             if (!found.program) {
                 return {
                     program: null, plan: [], offerings: [], sources: [], warnings: schema.warnings,
-                    status: found.status, curriculumYears: found.curriculumYears,
+                    status: found.status, curriculumYears: found.curriculumYears, programChoices: found.programChoices,
                     metadata: academicMetadata(ORACLE_SOURCE, {}, { searched: found.status !== 'ambiguous_program' })
                 };
             }
@@ -411,7 +418,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             const schema = await inspect(connection, outFormat, { offerings: false, structure: true });
             const table = schema.tableName;
             const found = await findProgram(connection, outFormat, table, context);
-            if (!found.program) return { program: null, conditions: [], status: found.status, curriculumYears: found.curriculumYears, sources: [],
+            if (!found.program) return { program: null, conditions: [], status: found.status, curriculumYears: found.curriculumYears, programChoices: found.programChoices, sources: [],
                 metadata: academicMetadata(ORACLE_SOURCE, {}, { searched: found.status !== 'ambiguous_program' }) };
             const result = await connection.execute(`
                 SELECT ps.CONDITIONID, ps.DESCRIPTION, ps.CREDITTOTAL, ps.CONDITIONTYPE,
@@ -444,7 +451,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             const schema = await inspect(connection, outFormat, { structure: true });
             const table = schema.tableName;
             const found = await findProgram(connection, outFormat, table, context);
-            if (!found.program) return { status: found.status, curriculumYears: found.curriculumYears, program: null, term: null, courses: [],
+            if (!found.program) return { status: found.status, curriculumYears: found.curriculumYears, programChoices: found.programChoices, program: null, term: null, courses: [],
                 metadata: academicMetadata(ORACLE_SOURCE, {}, { searched: found.status !== 'ambiguous_program' }) };
             const programId = found.program.PROGRAMID;
             const headings = await connection.execute(`
@@ -618,7 +625,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
         const connection = await connectAcademic(database);
         try {
             const result = await connection.execute(`
-            SELECT DISTINCT f.FACULTYNAME, p.PROGRAMNAME
+            SELECT DISTINCT f.FACULTYNAME, p.PROGRAMNAME, p.PROGRAMYEAR
             FROM EXP_PROGRAM p
             JOIN EXP_FACULTY f ON p.FACULTYID = f.FACULTYID
             WHERE p.PROGRAMNAME IS NOT NULL AND f.FACULTYNAME IS NOT NULL
@@ -635,6 +642,6 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
 
 module.exports = { createAcademicRepository, normalizeSource,
     // Pure helpers shared with the Supabase mirror repository.
-    shapeOfferings, courseFromRow, courseOfferingStatus, categoryOf, compareConditions, conditionParts,
+    shapeOfferings, courseFromRow, programChoices, courseOfferingStatus, categoryOf, compareConditions, conditionParts,
     programInfo, MAX_PLAN_ROWS, MAX_OFFERING_ROWS, MAX_TERM_CATALOG_ROWS, MAX_CATALOG_ROWS, MAX_STRUCTURE_ROWS,
     MAX_PROGRAM_COURSES };

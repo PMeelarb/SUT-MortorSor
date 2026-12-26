@@ -716,6 +716,7 @@
 .auth-shell .auth-title { color: var(--sut-ink); font-weight: 600; margin-bottom: 4px; }
 .auth-shell .auth-subtitle { color: var(--sut-muted); font-size: 14px; margin-bottom: 20px; }
 .auth-shell .form-group { margin-bottom: 14px; min-width: 0; }
+.auth-shell .form-group[hidden] { display: none; }
 .auth-shell .form-group label { margin-bottom: 6px; font-size: 13px; color: var(--sut-ink); }
 .auth-shell .input-with-icon :is(input, select) {
     width: 100%;
@@ -849,6 +850,8 @@
     justify-self: start; margin-top: 4px; font: inherit; font-size: 13px; cursor: pointer;
     padding: 6px 12px; border-radius: 8px; border: 1px solid var(--sut-action); background: #fff; color: var(--sut-action);
 }
+.plan-program-picker .plan-term-field { max-width: 520px; }
+.plan-program-picker .plan-notice-button:disabled { cursor: wait; opacity: .6; }
 .timetable-event.is-simulated { border: 2px dashed #ffd9c2; opacity: .92; }
 .timetable-sim-tag { font-style: normal; font-size: 9px; color: #ffe7d6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .course-sim-note { margin-top: 4px; font-size: 12px; color: var(--sut-ember); }

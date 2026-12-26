@@ -5,7 +5,7 @@ const { AdvisorError, DAYS, creditValue, courseKey, academicMetadata, offeringMe
     logConnectFailure, MIRROR_SOURCE } = require('../services/academicData');
 const { classLevelIds } = require('../config/academic');
 const { normalizeSource, shapeOfferings, courseFromRow, courseOfferingStatus, categoryOf, compareConditions,
-    conditionParts, programInfo, MAX_PLAN_ROWS, MAX_OFFERING_ROWS, MAX_TERM_CATALOG_ROWS, MAX_CATALOG_ROWS,
+    conditionParts, programInfo, programChoices, MAX_PLAN_ROWS, MAX_OFFERING_ROWS, MAX_TERM_CATALOG_ROWS, MAX_CATALOG_ROWS,
     MAX_STRUCTURE_ROWS, MAX_PROGRAM_COURSES } = require('./academicRepository');
 
 // Turns :name binds into $n parameters. Every name must have a value, so a typo
@@ -110,7 +110,8 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
         if (rows.length === 1) return { program: rows[0] };
         return {
             program: null, status: rows.length ? 'ambiguous_program' : 'program_not_found',
-            curriculumYears: [...new Set(rows.map(row => Number(row.PROGRAMYEAR)))].filter(year => Number.isInteger(year) && year > 0)
+            curriculumYears: [...new Set(rows.map(row => Number(row.PROGRAMYEAR)))].filter(year => Number.isInteger(year) && year > 0),
+            programChoices: programChoices(rows)
         };
     }
 
@@ -232,7 +233,7 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
             if (!found.program) {
                 return {
                     program: null, plan: [], offerings: [], sources: [], warnings: [],
-                    status: found.status, curriculumYears: found.curriculumYears,
+                    status: found.status, curriculumYears: found.curriculumYears, programChoices: found.programChoices,
                     metadata: academicMetadata(db.source, {}, { searched: found.status !== 'ambiguous_program' })
                 };
             }
@@ -316,7 +317,7 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
     function readStructure(context) {
         return withSnapshot(async db => {
             const found = await findProgram(db, context);
-            if (!found.program) return { program: null, conditions: [], status: found.status, curriculumYears: found.curriculumYears, sources: [],
+            if (!found.program) return { program: null, conditions: [], status: found.status, curriculumYears: found.curriculumYears, programChoices: found.programChoices, sources: [],
                 metadata: academicMetadata(db.source, {}, { searched: found.status !== 'ambiguous_program' }) };
             // Program-course rows whose course is missing from EXP_COURSE were not imported, so they are not counted.
             const rows = await db.query(`
@@ -344,7 +345,7 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
     function readTermCatalog(context, source) {
         return withSnapshot(async db => {
             const found = await findProgram(db, context);
-            if (!found.program) return { status: found.status, curriculumYears: found.curriculumYears, program: null, term: null, courses: [],
+            if (!found.program) return { status: found.status, curriculumYears: found.curriculumYears, programChoices: found.programChoices, program: null, term: null, courses: [],
                 metadata: academicMetadata(db.source, {}, { searched: found.status !== 'ambiguous_program' }) };
             const programId = found.program.PROGRAMID;
             const headings = await db.query(`
@@ -487,7 +488,7 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
 
     function readProgramNames() {
         return withSnapshot(db => db.query(`
-            SELECT DISTINCT f.name AS "FACULTYNAME", p.name AS "PROGRAMNAME"
+            SELECT DISTINCT f.name AS "FACULTYNAME", p.name AS "PROGRAMNAME", p.curriculum_year AS "PROGRAMYEAR"
             FROM academic.published_programs p
             JOIN academic.published_faculties f ON f.batch_id = p.batch_id AND f.oracle_faculty_id = p.oracle_faculty_id
             WHERE p.name IS NOT NULL AND f.name IS NOT NULL`));

@@ -45,8 +45,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!supabaseClient) return;
     const facultySelect = document.getElementById('register-faculty');
     const majorSelect = document.getElementById('register-major');
+    const programGroup = document.getElementById('register-program-group');
+    const programSelect = document.getElementById('register-program');
     
     let universityData = {}; 
+    let programChoices = {};
+
+    // A major with several curricula needs the exact program, or course search cannot pick one.
+    const hideProgramChoice = () => {
+        if (!programGroup || !programSelect) return;
+        programGroup.hidden = true;
+        programSelect.required = false;
+        programSelect.disabled = true;
+        programSelect.innerHTML = '<option value="" disabled selected>-- เลือกหลักสูตรของคุณ --</option>';
+    };
+    const showProgramChoice = (faculty, major) => {
+        hideProgramChoice();
+        const choices = programChoices[faculty]?.[major] || [];
+        if (!programGroup || !programSelect || choices.length < 2) return;
+        choices.forEach(choice => {
+            const option = document.createElement('option');
+            option.value = choice.name;
+            option.textContent = choice.curriculumYear && !choice.name.includes(String(choice.curriculumYear))
+                ? `${choice.name} (ปี ${choice.curriculumYear})` : choice.name;
+            programSelect.appendChild(option);
+        });
+        programSelect.disabled = false;
+        programSelect.required = true;
+        programGroup.hidden = false;
+    };
 
     if (facultySelect && majorSelect) {
         try {
@@ -56,6 +83,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             if (result.status === 'success') {
                 universityData = result.data;
+                programChoices = result.programs && typeof result.programs === 'object' ? result.programs : {};
                 
                 if (Array.isArray(universityData)) {
                     facultySelect.innerHTML = '<option value="" disabled selected>⚠️ กรุณารีสตาร์ทเซิร์ฟเวอร์ Backend ครับ!</option>';
@@ -74,6 +102,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const selectedFaculty = this.value;
                     majorSelect.disabled = false;
                     majorSelect.innerHTML = '<option value="" disabled selected>-- เลือกสาขาวิชาของคุณ --</option>';
+                    hideProgramChoice();
                     
                     const majors = universityData[selectedFaculty] || [];
                     majors.forEach(major => {
@@ -83,6 +112,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         majorSelect.appendChild(option);
                     });
                 });
+
+                majorSelect.addEventListener('change', () => showProgramChoice(facultySelect.value, majorSelect.value));
             } else {
                 facultySelect.innerHTML = `<option value="" disabled selected>❌ ${String(result.error).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`;
             }
@@ -161,7 +192,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const email = document.getElementById('reg-email').value.trim();
             const password = document.getElementById('reg-password');
             const faculty = document.getElementById('register-faculty').value;
-            const major = document.getElementById('register-major').value;
+            const programSelect = document.getElementById('register-program');
+            // Save the exact program when the major has several, so search finds one curriculum.
+            const major = programSelect && !programSelect.disabled && programSelect.value
+                ? programSelect.value : document.getElementById('register-major').value;
 
             let notice;
             try {

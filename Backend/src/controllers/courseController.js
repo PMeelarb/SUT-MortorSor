@@ -72,6 +72,7 @@ exports.getStudyPlan = async (req, res) => {
             offerings: evidence.offerings, metadata: evidence.metadata, sources: evidence.sources, outcome: evidence.status,
             term: evidence.term ?? null, courseStatus: evidence.courseStatus ?? {},
             alternativeTerms: evidence.alternativeTerms ?? {},
+            programChoices: evidence.programChoices ?? [],
             unresolvedPlanRows: evidence.unresolvedPlanRows ?? 0 });
     } catch (error) {
         sendAdvisorError(res, error);
@@ -123,6 +124,8 @@ exports.getAllPrograms = async (req, res) => {
         const rows = await createAcademicRepository().readProgramNames();
 
         const groupedData = {};
+        // Exact program names per major, so a student can pick one when a major has several.
+        const programs = {};
 
         rows.forEach(row => {
             const faculty = row.FACULTYNAME.trim();
@@ -132,16 +135,25 @@ exports.getAllPrograms = async (req, res) => {
 
             if (!groupedData[faculty]) {
                 groupedData[faculty] = new Set();
+                programs[faculty] = {};
             }
             groupedData[faculty].add(cleanMajor);
+            const year = Number(row.PROGRAMYEAR);
+            const list = programs[faculty][cleanMajor] ||= [];
+            if (!list.some(item => item.name === rawMajor)) {
+                list.push({ name: rawMajor, curriculumYear: Number.isInteger(year) ? year : null });
+            }
         });
 
         const finalData = {};
         for (const key in groupedData) {
             finalData[key] = Array.from(groupedData[key]).sort();
+            for (const major in programs[key]) {
+                programs[key][major].sort((a, b) => (a.curriculumYear ?? 0) - (b.curriculumYear ?? 0) || a.name.localeCompare(b.name, 'th'));
+            }
         }
 
-        res.status(200).json({ status: "success", data: finalData });
+        res.status(200).json({ status: "success", data: finalData, programs });
 
     } catch (err) {
         console.error("❌ Error fetching programs:", err?.code || err?.message);

@@ -148,15 +148,19 @@ test('Oracle resolves a unique curriculum and plan retrieval does not require ac
 
 test('multiple curriculum years ask for year only and never choose the latest automatically', async () => {
     const database = mockDatabase({ programs: [
-        { PROGRAMID: 'fixture-1', PROGRAMYEAR: 2565 }, { PROGRAMID: 'fixture-2', PROGRAMYEAR: 2568 }
+        { PROGRAMID: 'fixture-1', PROGRAMYEAR: 2565, PROGRAMNAME: 'Fixture Program-2565' },
+        { PROGRAMID: 'fixture-2', PROGRAMYEAR: 2568, PROGRAMNAME: 'Fixture Program-2568' }
     ] });
     const result = await createAcademicRepository(database).read({ ...context, curriculumYear: null });
     assert.equal(result.status, 'ambiguous_program');
     assert.deepEqual(result.curriculumYears, [2565, 2568]);
+    // The student picks one of these exact programs; none is chosen for them.
+    assert.deepEqual(result.programChoices, [
+        { name: 'Fixture Program-2565', curriculumYear: 2565 }, { name: 'Fixture Program-2568', curriculumYear: 2568 }]);
     const { advisor, calls } = setup({ evidence: result });
     const response = await advisor.chat({ message: 'แนะนำวิชา', context: { ...context, curriculumYear: null } });
     assert.match(response.reply, /2565, 2568/);
-    assert.match(response.reply, /กรุณาระบุปีหลักสูตร/);
+    assert.match(response.reply, /กรุณาเลือกหลักสูตรของคุณที่หน้า "วางแผนการเรียน"/);
     assert.equal(calls.messages.length, 0);
 });
 

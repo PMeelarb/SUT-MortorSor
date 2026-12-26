@@ -3,6 +3,10 @@
 // Shared by the timetable button and the AI Chat plan button. Returns true only
 // when verified courses were added and saved; throws on retrieval errors.
 window.autoScheduleForContext = async function(context, source = window.getPlanSource?.(), { excludeDays = [] } = {}) {
+    // The curriculum year comes from the course search; without it the plan cannot be read.
+    if (!context.curriculumYear) {
+        throw new Error('ยังไม่ทราบหลักสูตรของคุณ กรุณาเลือกหลักสูตรที่กล่อง "เลือกหลักสูตรของคุณ" ในหน้าวางแผนการเรียน หรือรอให้รายการรายวิชาโหลดเสร็จก่อนครับ');
+    }
     const snapshot = JSON.stringify(context);
     const query = new URLSearchParams();
     for (const [name, value] of Object.entries({ ...context, ...(source || {}) })) {
@@ -17,7 +21,7 @@ window.autoScheduleForContext = async function(context, source = window.getPlanS
     if (!result.data?.length) {
         window.showAppNotice(result.unresolvedPlanRows > 0
             ? `แผนการเรียนมี ${result.unresolvedPlanRows} รายการที่ยืนยันรหัสวิชาไม่ได้ จึงยังจัดตารางให้ไม่ได้`
-            : result.outcome === 'ambiguous_program' ? 'พบหลักสูตรหลายปี กรุณาระบุปีหลักสูตร'
+            : result.outcome === 'ambiguous_program' ? 'สาขานี้มีหลายหลักสูตร กรุณาเลือกหลักสูตรของคุณในหน้าวางแผนการเรียนก่อน'
                 : AcademicStatus.message(result.metadata, { scope: 'plan' }));
         return false;
     }

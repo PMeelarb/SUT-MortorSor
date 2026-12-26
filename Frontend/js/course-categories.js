@@ -27,6 +27,94 @@ const CATALOG_SECTIONS_SHOWN = 8;
 let catalogRequest = 0;
 let catalogState = null;
 
+function hideProgramPicker() {
+    const picker = document.getElementById('plan-program-picker');
+    if (picker) {
+        picker.hidden = true;
+        picker.replaceChildren();
+    }
+}
+
+// Programs to offer when the profile major does not name one curriculum.
+async function programPickerChoices(result, context) {
+    if (result.outcome === 'ambiguous_program' && result.programChoices?.length) return result.programChoices;
+    if (result.outcome !== 'program_not_found') return [];
+    const response = await fetch(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/programs`);
+    const body = await response.json().catch(() => null);
+    if (!response.ok || body?.status !== 'success') throw new Error('โหลดรายชื่อหลักสูตรไม่สำเร็จ');
+    const faculty = Object.keys(body.programs || {}).find(name => name.trim() === context.faculty.trim());
+    return faculty ? Object.values(body.programs[faculty]).flat() : [];
+}
+
+async function saveProgramChoice(name, context) {
+    const session = typeof verifiedStudentSession === 'undefined' ? null : verifiedStudentSession;
+    if (!session?.studentId) throw new Error('กรุณาเข้าสู่ระบบก่อนเลือกหลักสูตรครับ');
+    if (session.selfService) {
+        const { data, error } = await supabaseClient.from('profiles').update({ major: name })
+            .eq('student_id', session.studentId).select('student_id').maybeSingle();
+        if (error) throw new Error('บันทึกหลักสูตรลงโปรไฟล์ไม่สำเร็จ กรุณาลองใหม่ครับ');
+        if (data?.student_id !== session.studentId) throw new Error('ฐานข้อมูลไม่ได้ยืนยันการบันทึกหลักสูตร');
+        await fetchStudentProfileOnLogin();
+    } else {
+        // Linked accounts cannot edit the registry major; use the choice for this visit only.
+        window.aiAcademicProfile = { ...(window.aiAcademicProfile || {}), major: name };
+        window.showAppNotice('บัญชีนี้ผูกกับข้อมูลนักศึกษา จึงใช้หลักสูตรที่เลือกเฉพาะรอบนี้ หากสาขาในโปรไฟล์ไม่ถูกต้อง กรุณาติดต่อผู้ดูแลครับ');
+    }
+    const stored = window.aiChatContext || {};
+    window.aiChatContext = { ...stored, faculty: context.faculty, major: name, curriculumYear: null };
+    if (typeof refreshAIWelcome === 'function') refreshAIWelcome();
+}
+
+function showProgramPicker(choices, context, reason) {
+    const picker = document.getElementById('plan-program-picker');
+    if (!picker) return false;
+    const unique = choices.filter((choice, index) => choice?.name && choices.findIndex(item => item.name === choice.name) === index);
+    if (!unique.length) return false;
+    const title = document.createElement('strong');
+    title.textContent = 'เลือกหลักสูตรของคุณ';
+    const hint = document.createElement('p');
+    hint.className = 'plan-term-hint';
+    hint.textContent = reason === 'ambiguous_program'
+        ? `สาขา "${context.major}" มีหลายหลักสูตร เลือกหลักสูตรที่คุณเรียน แล้วระบบจะค้นรายวิชาให้`
+        : `ไม่พบหลักสูตรชื่อ "${context.major}" เลือกหลักสูตรของคุณจากรายการของสำนักวิชา`;
+    const label = document.createElement('label');
+    label.className = 'plan-term-field';
+    label.textContent = 'หลักสูตร (ปีหลักสูตร)';
+    const select = document.createElement('select');
+    select.id = 'plan-program-select';
+    const placeholder = new Option('-- เลือกหลักสูตร --', '');
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    select.append(placeholder);
+    for (const choice of unique) {
+        const year = Number(choice.curriculumYear);
+        select.append(new Option(Number.isInteger(year) && !choice.name.includes(String(year))
+            ? `${choice.name} (ปี ${year})` : choice.name, choice.name));
+    }
+    label.append(select);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plan-notice-button';
+    button.textContent = 'ใช้หลักสูตรนี้';
+    button.addEventListener('click', async () => {
+        if (!select.value) return window.showAppNotice('กรุณาเลือกหลักสูตรก่อนครับ');
+        button.disabled = true;
+        select.disabled = true;
+        try {
+            await saveProgramChoice(select.value, context);
+            hideProgramPicker();
+            await window.fetchAndSetupCourseCategories();
+        } catch (error) {
+            window.showAppNotice(error.message);
+            button.disabled = false;
+            select.disabled = false;
+        }
+    });
+    picker.replaceChildren(title, hint, label, button);
+    picker.hidden = false;
+    return true;
+}
+
 function catalogMessage(listEl, text) {
     const message = document.createElement('div');
     message.className = 'catalog-empty';
@@ -151,6 +239,7 @@ window.fetchAndSetupCourseCategories = async function() {
     const context = window.getAIChatContext({ forSchedule: true });
     const source = window.getPlanSource?.() || { mode: 'simulate' };
     const lists = CATALOG_LISTS.map(([, , listId]) => document.getElementById(listId)).filter(Boolean);
+    hideProgramPicker();
     if (!context.faculty || !context.major || !context.academicYear || !context.semester) {
         lists.forEach(listEl => catalogMessage(listEl, 'รอข้อมูลสาขาจากโปรไฟล์และปีการศึกษาที่จะจัดตาราง'));
         return;
@@ -173,8 +262,14 @@ window.fetchAndSetupCourseCategories = async function() {
             return;
         }
         if (!result.program) {
-            lists.forEach(listEl => catalogMessage(listEl, result.outcome === 'ambiguous_program'
-                ? 'พบหลักสูตรหลายปี กรุณาระบุปีหลักสูตรผ่าน AI Advisor ก่อน' : 'ไม่พบหลักสูตรของสาขาในโปรไฟล์จากฐานข้อมูลที่ระบบตรวจสอบ'));
+            const choices = await programPickerChoices(result, context).catch(() => []);
+            if (request !== catalogRequest) return;
+            const picking = showProgramPicker(choices, context, result.outcome);
+            lists.forEach(listEl => catalogMessage(listEl, picking
+                ? 'กรุณาเลือกหลักสูตรของคุณที่กล่อง "เลือกหลักสูตรของคุณ" ด้านบนก่อน'
+                : result.outcome === 'ambiguous_program'
+                    ? 'สาขาในโปรไฟล์ตรงกับหลายหลักสูตร กรุณาแก้สาขาในโปรไฟล์ให้เป็นชื่อหลักสูตรเต็ม'
+                    : 'ไม่พบหลักสูตรของสาขาในโปรไฟล์จากฐานข้อมูลที่ระบบตรวจสอบ'));
             return;
         }
         if (result.term) window.setPlannerAcademicMetadata?.(result.metadata);

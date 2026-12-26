@@ -293,3 +293,25 @@ test('normal server routes work over local HTTP using mocked Oracle, Groq and Su
     assert.equal(unavailable.status, 503);
     assert.equal((await unavailable.json()).metadata.dataStatus, 'SOURCE_UNAVAILABLE');
 });
+
+test('/api/programs lists exact program names per major so a student can pick one', async () => {
+    const rows = [
+        { FACULTYNAME: 'สำนักวิชาทดสอบ ', PROGRAMNAME: 'สาขาทดสอบ-2568', PROGRAMYEAR: 2568 },
+        { FACULTYNAME: 'สำนักวิชาทดสอบ', PROGRAMNAME: 'สาขาทดสอบ-2565', PROGRAMYEAR: 2565 },
+        { FACULTYNAME: 'สำนักวิชาทดสอบ', PROGRAMNAME: 'สาขาทดสอบ-2565', PROGRAMYEAR: 2565 },
+        { FACULTYNAME: 'สำนักวิชาทดสอบ', PROGRAMNAME: 'สาขาเดียว-2566', PROGRAMYEAR: 2566 }
+    ];
+    const controller = loadWithMocks('src/controllers/courseController.js', {
+        '../config/oracle': {},
+        '../config/academicSource': { createRepository: () => ({ readProgramNames: async () => rows }) }
+    });
+    let status;
+    let body;
+    await controller.getAllPrograms({}, { status(code) { status = code; return this; }, json(value) { body = value; } });
+    assert.equal(status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(body.data)), { 'สำนักวิชาทดสอบ': ['สาขาทดสอบ', 'สาขาเดียว'] });
+    assert.deepEqual(JSON.parse(JSON.stringify(body.programs)), { 'สำนักวิชาทดสอบ': {
+        'สาขาทดสอบ': [{ name: 'สาขาทดสอบ-2565', curriculumYear: 2565 }, { name: 'สาขาทดสอบ-2568', curriculumYear: 2568 }],
+        'สาขาเดียว': [{ name: 'สาขาเดียว-2566', curriculumYear: 2566 }]
+    } });
+});

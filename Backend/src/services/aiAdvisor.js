@@ -93,8 +93,8 @@ function noDataReply(evidence, context, english) {
         : `Oracle มีแผนการเรียนชั้นปี ${context.yearLevel} ภาคเรียน ${context.semester} จำนวน ${evidence.unresolvedPlanRows} รายการ แต่ยังยืนยันรหัสวิชาจากทะเบียนรายวิชาไม่ได้ทุกรายการ`;
     if (evidence.status === 'ambiguous_program') {
         const years = evidence.curriculumYears?.join(', ');
-        return english ? `Oracle found several matching curricula${years ? ` (${years})` : ''}. Which curriculum year or exact program name should I use?`
-            : `Oracle พบหลักสูตรหลายรายการ${years ? ` (ปี ${years})` : ''} กรุณาระบุปีหลักสูตรที่ใช้ หรือชื่อหลักสูตรเต็มหากปีเดียวกันมีหลายรายการ`;
+        return english ? `Your major matches several curricula${years ? ` (${years})` : ''}. Please choose your curriculum on the Study plan page, or tell me the exact program name.`
+            : `สาขาในโปรไฟล์ตรงกับหลักสูตรหลายรายการ${years ? ` (ปี ${years})` : ''} กรุณาเลือกหลักสูตรของคุณที่หน้า "วางแผนการเรียน" หรือพิมพ์ชื่อหลักสูตรเต็มครับ`;
     }
     if (english) return evidence.program
         ? `No study-plan entries were found for year ${context.yearLevel}, term ${context.semester} in this curriculum.`

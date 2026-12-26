@@ -252,6 +252,8 @@ test('academic migration, RLS, snapshot visibility and role grants in a new Post
                 const ambiguous = await repository.read({ ...context, curriculumYear: null });
                 assert.equal(ambiguous.status, 'ambiguous_program');
                 assert.deepEqual(ambiguous.curriculumYears, [2565, 2568]);
+                assert.deepEqual(ambiguous.programChoices, [
+                    { name: 'หลักสูตรจำลอง', curriculumYear: 2565 }, { name: 'หลักสูตรจำลอง', curriculumYear: 2568 }]);
 
                 const structure = await repository.readStructure(context);
                 assert.deepEqual(structure.conditions, [{ id: '1.', description: 'กลุ่มวิชาจำลอง', credits: 3, type: '', courseCount: 1 }]);
@@ -268,7 +270,9 @@ test('academic migration, RLS, snapshot visibility and role grants in a new Post
                     [['20', 'DEM100', 3], ['9007199254740993', 'DEM100', 3]]);
                 assert.deepEqual(await repository.searchCourses('dem'), [
                     { COURSECODE: 'DEM100', COURSENAME: 'วิชาจำลอง' }, { COURSECODE: 'DEM100', COURSENAME: 'วิชาจำลองรุ่นเก่า' }]);
-                assert.deepEqual(await repository.readProgramNames(), [{ FACULTYNAME: 'สำนักวิชาจำลอง', PROGRAMNAME: 'หลักสูตรจำลอง' }]);
+                assert.deepEqual((await repository.readProgramNames()).sort((a, b) => a.PROGRAMYEAR - b.PROGRAMYEAR), [
+                    { FACULTYNAME: 'สำนักวิชาจำลอง', PROGRAMNAME: 'หลักสูตรจำลอง', PROGRAMYEAR: 2565 },
+                    { FACULTYNAME: 'สำนักวิชาจำลอง', PROGRAMNAME: 'หลักสูตรจำลอง', PROGRAMYEAR: 2568 }]);
             } finally {
                 await pool.end();
             }
