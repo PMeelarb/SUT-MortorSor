@@ -157,7 +157,7 @@
                   <div class="profile-avatar-section">
                       <div class="avatar-wrapper">
                           <i id="default-avatar-icon" class="fa-solid fa-user"></i>
-                          <img id="profile-avatar-img" src="" style="display: none; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; position: relative; z-index: 1; border: none; box-shadow: none;">
+                          <img id="profile-avatar-img" src="" alt="รูปโปรไฟล์" style="display: none;">
                           <button type="button" class="edit-avatar-btn" onclick="document.getElementById('avatar-upload').click()" aria-label="เปลี่ยนรูปโปรไฟล์" title="เปลี่ยนรูปโปรไฟล์">
                               <i class="fa-solid fa-pen"></i>
                           </button>
@@ -639,15 +639,18 @@
 </div>
 
     <!-- Modal สำหรับ Crop ภาพพื้นหลัง -->
-    <div id="crop-bg-modal" class="chat-modal" style="display: none; z-index: 9999;">
-        <div class="chat-modal-content" style="max-width: 800px; width: 90%;">
-            <span class="close-modal" onclick="closeModal('crop-bg-modal')">&times;</span>
-            <h3 style="margin-bottom: 20px;">ปรับแต่งภาพพื้นหลัง</h3>
-            <div style="width: 100%; max-height: 500px; overflow: hidden; background: #333; border-radius: 8px;">
-                <img id="crop-image-target" src="" style="max-width: 100%; display: block;">
+    <!-- ใช้ร่วมกัน: รูปโปรไฟล์ ภาพพื้นหลัง และรูปกลุ่ม (js/image-crop.js) -->
+    <div id="crop-bg-modal" class="chat-modal image-crop-modal" style="display: none; z-index: 10050;" role="dialog" aria-modal="true" aria-labelledby="crop-modal-title">
+        <div class="chat-modal-content image-crop-dialog">
+            <button type="button" class="close-modal" onclick="cancelImageCrop()" aria-label="ปิด">&times;</button>
+            <h3 id="crop-modal-title">ปรับแต่งรูปภาพ</h3>
+            <p class="image-crop-hint">ลากเพื่อเลื่อนรูป หมุนล้อเมาส์หรือใช้สองนิ้วเพื่อซูม ลากมุมกรอบเพื่อปรับขนาด</p>
+            <div class="image-crop-stage">
+                <img id="crop-image-target" alt="รูปที่กำลังครอป">
             </div>
-            <div style="margin-top: 20px; text-align: right;">
-                <button onclick="applyBgCrop()" style="background: #f97316; color: white; border: none; padding: 10px 30px; border-radius: 8px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-crop-simple"></i> ยืนยัน</button>
+            <div class="image-crop-actions">
+                <button type="button" class="image-crop-cancel" onclick="cancelImageCrop()">ยกเลิก</button>
+                <button type="button" class="image-crop-confirm" onclick="confirmImageCrop()"><i class="fa-solid fa-crop-simple" aria-hidden="true"></i> ใช้รูปนี้</button>
             </div>
         </div>
     </div>
@@ -726,6 +729,7 @@
     <script src="js/custom-course.js"></script>
     <script src="js/schedule-import.js"></script>
     <script src="js/review.js"></script>
+    <script src="js/image-crop.js"></script>
     <script src="js/community-core.js"></script>
     <script src="js/community-rooms.js"></script>
     <script src="js/profile-images.js"></script>

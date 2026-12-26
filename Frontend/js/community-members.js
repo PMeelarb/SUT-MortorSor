@@ -81,7 +81,7 @@ window.viewFriendProfile = async function(friendId) {
                 </button>
                 <span>ข้อมูลของเพื่อน</span>
             `;
-            el.querySelector('span').textContent = `ข้อมูลของเพื่อน (${friendId})`;
+            el.querySelector('span').textContent = 'ข้อมูลของเพื่อน';
         }
     });
 
@@ -116,9 +116,9 @@ window.viewFriendProfile = async function(friendId) {
     // 4. ล็อก Input ทั้งหมดไม่ให้แก้ไข และเปลี่ยนสีพื้นหลังให้ดูเป็น Read-only
     const inputs = ['profile-fullname', 'profile-faculty', 'profile-major', 'profile-age', 'profile-freetime', 'profile-mbti', 'profile-learning-style', 'profile-social', 'profile-year-level'];
     const displayId = document.getElementById('display-student-id');
-    if (displayId) displayId.textContent = friendId;
+    if (displayId) displayId.textContent = '';
     const displayName = document.getElementById('display-profile-name');
-    if (displayName) displayName.textContent = friendId;
+    if (displayName) displayName.textContent = '';
     
     inputs.forEach(id => {
         const el = document.getElementById(id);
@@ -135,14 +135,16 @@ window.viewFriendProfile = async function(friendId) {
     const { data, error } = await supabaseClient.from('profile_directory').select('first_name,last_name,reported_student_id')
         .eq('student_id', friendId).maybeSingle();
     if (viewedFriendProfileId !== friendId) return;
-    if (data) rememberStudentIds([{ student_id: friendId, reported_student_id: data.reported_student_id }]);
+    if (data) rememberStudentIds([{ student_id: friendId, ...data }]);
     const friendLabel = studentIdLabel(friendId);
-    document.querySelectorAll('h2 span').forEach(span => {
-        if (span.textContent === `ข้อมูลของเพื่อน (${friendId})`) span.textContent = `ข้อมูลของเพื่อน (${friendLabel})`;
-    });
+    if (friendLabel) {
+        document.querySelectorAll('h2 span').forEach(span => {
+            if (span.textContent === 'ข้อมูลของเพื่อน') span.textContent = `ข้อมูลของเพื่อน (${friendLabel})`;
+        });
+    }
     if (displayId) displayId.textContent = friendLabel;
     const fullName = data ? `${data.first_name || ''} ${data.last_name || ''}`.trim() : '';
-    if (displayName) displayName.textContent = fullName || friendLabel;
+    if (displayName) displayName.textContent = fullName || friendLabel || 'ไม่ระบุชื่อ';
     const nameField = document.getElementById('profile-fullname');
     if (nameField) nameField.value = fullName;
     setStudentProfileNotice(error ? 'โหลดข้อมูลเพื่อนไม่สำเร็จ' : data
@@ -214,9 +216,8 @@ async function fetchFriendProfile(friendId) {
     container.textContent = 'กำลังโหลดข้อมูล...';
     const { data, error } = await supabaseClient.from('profile_directory').select('first_name,last_name,reported_student_id')
         .eq('student_id', friendId).maybeSingle();
-    if (data) rememberStudentIds([{ student_id: friendId, reported_student_id: data.reported_student_id }]);
-    container.textContent = error ? 'โหลดข้อมูลเพื่อนไม่สำเร็จ' : data
-        ? `${data.first_name || ''} ${data.last_name || ''}`.trim() || studentIdLabel(friendId) : 'ไม่พบเพื่อนในรายชื่อ';
+    if (data) rememberStudentIds([{ student_id: friendId, ...data }]);
+    container.textContent = error ? 'โหลดข้อมูลเพื่อนไม่สำเร็จ' : data ? personLabel(friendId) : 'ไม่พบเพื่อนในรายชื่อ';
 }
 
 window.unfriendUser = async function() {
@@ -255,13 +256,13 @@ async function fetchGroupMembers() {
 
         listContainer.innerHTML = '';
         members.forEach(m => {
-            const name = profileMap.get(m.student_id) || 'ไม่ระบุชื่อ';
+            const [line1, line2] = personLines(m.student_id);
             const isAdmin = m.role === 'admin';
             const roleBadge = isAdmin ? `<span style="background:#fef08a; color:#854d0e; font-size:10px; padding:2px 6px; border-radius:10px; margin-left:8px;">Admin</span>` : '';
             listContainer.innerHTML += `
                 <div style="display: flex; align-items: center; gap: 12px; padding: 8px 0;">
-                    <div style="width: 36px; height: 36px; background: #e5e7eb; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #6b7280; font-weight: bold; font-size: 14px;">${escapeCourseHTML(studentIdLabel(m.student_id).substring(0, 1))}</div>
-                    <div><div style="font-size: 14px; font-weight: 500; color: #111;">${escapeCourseHTML(studentIdLabel(m.student_id))} ${roleBadge}</div><div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(name)}</div></div>
+                    <div style="width: 36px; height: 36px; background: #e5e7eb; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #6b7280; font-weight: bold; font-size: 14px;">${escapeCourseHTML(avatarLetter(line1))}</div>
+                    <div><div style="font-size: 14px; font-weight: 500; color: #111;">${escapeCourseHTML(line1)} ${roleBadge}</div><div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(line2)}</div></div>
                 </div>
             `;
         });
@@ -318,7 +319,7 @@ async function fetchJoinRequests() {
     requests.forEach(req => {
         listContainer.insertAdjacentHTML('beforeend', `
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;">
-                <div style="font-size: 14px; font-weight: 500;">${escapeCourseHTML(studentIdLabel(req.student_id))}</div>
+                <div style="font-size: 14px; font-weight: 500;">${escapeCourseHTML(personLabel(req.student_id))}</div>
                 <div style="display: flex; gap: 5px;">
                     <button style="background:#10b981; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">รับ</button>
                     <button style="background:#ef4444; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">ปฎิเสธ</button>
@@ -363,6 +364,7 @@ window.changeGroupAvatar = async function(event) {
     if (currentRoomRole !== 'admin') return window.showAppNotice('เฉพาะแอดมินของกลุ่มเท่านั้นที่เปลี่ยนรูปได้ครับ');
     try {
         const picture = await makeGroupPicture(file);
+        if (!picture || roomId !== currentChatRoomId) return;
         const { data, error } = await supabaseClient.from('chat_rooms').update({ room_image: picture }).eq('id', roomId).select('id');
         if (error) throw error;
         if (!data || data.length === 0) throw new Error('คุณไม่มีสิทธิ์เปลี่ยนรูปกลุ่มนี้');
@@ -433,11 +435,11 @@ async function loadFriendsData() {
             document.getElementById('friend-request-count').innerText = pendingReqs.length;
             reqContainer.innerHTML = '';
             pendingReqs.forEach(req => {
-                const name = profileMap.get(req.requester_id) || 'ไม่ระบุชื่อ';
+                const [line1, line2] = personLines(req.requester_id);
                 reqContainer.insertAdjacentHTML('beforeend', `
                     <div class="friend-request">
-                        <div class="friend-card__id">${escapeCourseHTML(studentIdLabel(req.requester_id))}</div>
-                        <div class="friend-card__name">${escapeCourseHTML(name)}</div>
+                        <div class="friend-card__id">${escapeCourseHTML(line1)}</div>
+                        <div class="friend-card__name">${escapeCourseHTML(line2)}</div>
                         <div class="friend-request__actions">
                             <button type="button">รับแอด</button>
                             <button type="button">ลบ</button>
@@ -456,12 +458,13 @@ async function loadFriendsData() {
             acceptedFriends.forEach(f => {
                 const friendId = f.requester_id === myId ? f.receiver_id : f.requester_id;
                 const name = profileMap.get(friendId) || 'ไม่ระบุชื่อ';
+                const [line1, line2] = personLines(friendId);
                 friendsContainer.insertAdjacentHTML('beforeend', `
                     <div class="friend-card">
-                        <div class="friend-card__avatar">${escapeCourseHTML(studentIdLabel(friendId).substring(0, 1))}</div>
+                        <div class="friend-card__avatar">${escapeCourseHTML(avatarLetter(line1))}</div>
                         <div class="friend-card__text">
-                            <div class="friend-card__id">${escapeCourseHTML(studentIdLabel(friendId))}</div>
-                            <div class="friend-card__name">${escapeCourseHTML(name)}</div>
+                            <div class="friend-card__id">${escapeCourseHTML(line1)}</div>
+                            <div class="friend-card__name">${escapeCourseHTML(line2)}</div>
                         </div>
                         <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
                     </div>`);
@@ -479,7 +482,7 @@ window.openDirectMessage = async function(friendId, friendName) {
     if (!myId) return;
     const ids = [myId, friendId].sort();
     const dmRoomName = `DM_${ids[0]}_${ids[1]}`;
-    const displayRoomName = `${friendName} (${studentIdLabel(friendId)})`; 
+    const displayRoomName = studentIdLabel(friendId) ? `${friendName} (${studentIdLabel(friendId)})` : friendName; 
     try {
         const { data: existingRooms, error: searchError } = await supabaseClient.from('chat_rooms').select('id').eq('name', dmRoomName).eq('is_private', true);
         if (searchError) throw searchError;

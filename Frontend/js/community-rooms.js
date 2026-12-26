@@ -89,9 +89,9 @@ async function loadChatRooms() {
                 if (room.name.startsWith('DM_')) {
                     const ids = room.name.replace('DM_', '').split('_');
                     const friendId = ids[0] === myId ? ids[1] : ids[0];
-                    displayName = studentIdLabel(friendId);
+                    displayName = personLabel(friendId);
                     avatarClass = 'room-avatar--dm';
-                    avatarHtml = `${escapeCourseHTML(displayName.charAt(0).toUpperCase())}<span class="room-avatar__online"></span>`;
+                    avatarHtml = `${escapeCourseHTML(avatarLetter(displayName))}<span class="room-avatar__online"></span>`;
                 } else if (isGroupPicture(room.room_image)) {
                     // isGroupPicture รับเฉพาะ data:image/jpeg;base64 ที่มีแต่ตัวอักษร base64 จึงใส่ใน src ได้ปลอดภัย
                     avatarHtml = `<img src="${room.room_image}" alt="">`;
@@ -172,7 +172,7 @@ function renderSingleMessage(msg) {
             const jsonStr = msg.message.replace('SYS_SHARE:', '');
             const payload = JSON.parse(jsonStr);
             
-            const headerHtml = isMe ? '' : `<strong class="community-msg__sender"><i class="fa-solid fa-user" aria-hidden="true"></i> ${escapeCourseHTML(studentIdLabel(msg.sender_id))}</strong>`;
+            const headerHtml = isMe ? '' : `<strong class="community-msg__sender"><i class="fa-solid fa-user" aria-hidden="true"></i> ${escapeCourseHTML(personLabel(msg.sender_id))}</strong>`;
 
             msgDiv.innerHTML = `
                 ${headerHtml}
@@ -194,7 +194,7 @@ function renderSingleMessage(msg) {
         if (isMe) {
             msgDiv.innerText = msg.message;
         } else {
-            msgDiv.innerHTML = `<strong class="community-msg__sender">${escapeCourseHTML(studentIdLabel(msg.sender_id))}</strong>${escapeCourseHTML(msg.message)}`;
+            msgDiv.innerHTML = `<strong class="community-msg__sender">${escapeCourseHTML(personLabel(msg.sender_id))}</strong>${escapeCourseHTML(msg.message)}`;
         }
     }
 
@@ -216,35 +216,19 @@ function subscribeToChat(roomId) {
 // ==========================================
 const GROUP_PICTURE_SIZE = 160;
 const GROUP_PICTURE_MAX_LENGTH = 150000;
-const GROUP_PICTURE_MAX_FILE_BYTES = 10 * 1024 * 1024;
 let pendingGroupPicture = null;
 
 function isGroupPicture(value) {
     return typeof value === 'string' && value.length <= GROUP_PICTURE_MAX_LENGTH && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value);
 }
 
-function makeGroupPicture(file) {
-    return new Promise((resolve, reject) => {
-        if (!file || !String(file.type).startsWith('image/')) return reject(new Error('กรุณาเลือกไฟล์รูปภาพครับ'));
-        if (file.size > GROUP_PICTURE_MAX_FILE_BYTES) return reject(new Error('รูปใหญ่เกิน 10 MB ครับ'));
-        const url = URL.createObjectURL(file);
-        const image = new Image();
-        image.onload = () => {
-            URL.revokeObjectURL(url);
-            const side = Math.min(image.naturalWidth, image.naturalHeight);
-            const canvas = document.createElement('canvas');
-            canvas.width = canvas.height = GROUP_PICTURE_SIZE;
-            const context = canvas.getContext('2d');
-            context.fillStyle = '#ffffff'; // พื้นโปร่งใสของ PNG จะเป็นสีขาวแทนสีดำ
-            context.fillRect(0, 0, GROUP_PICTURE_SIZE, GROUP_PICTURE_SIZE);
-            context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, GROUP_PICTURE_SIZE, GROUP_PICTURE_SIZE);
-            const picture = canvas.toDataURL('image/jpeg', 0.82);
-            if (!isGroupPicture(picture)) return reject(new Error('แปลงรูปไม่สำเร็จ กรุณาลองรูปอื่นครับ'));
-            resolve(picture);
-        };
-        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('เปิดไฟล์รูปนี้ไม่ได้ กรุณาลองรูปอื่นครับ')); };
-        image.src = url;
-    });
+// ให้ผู้ใช้ครอปเป็นสี่เหลี่ยมจัตุรัสก่อน (js/image-crop.js) คืน null ถ้ายกเลิก
+async function makeGroupPicture(file) {
+    const canvas = await window.cropImageFile(file, { aspectRatio: 1, round: true, title: 'ปรับแต่งรูปกลุ่ม' });
+    if (!canvas) return null;
+    const picture = window.croppedImageToJpeg(canvas, GROUP_PICTURE_SIZE, GROUP_PICTURE_SIZE, 0.82);
+    if (!isGroupPicture(picture)) throw new Error('แปลงรูปไม่สำเร็จ กรุณาลองรูปอื่นครับ');
+    return picture;
 }
 
 function showNewGroupPicturePreview() {
@@ -273,7 +257,9 @@ window.previewGroupImage = async function(event) {
     input.value = ''; // เลือกรูปเดิมซ้ำได้
     if (!file) return;
     try {
-        pendingGroupPicture = await makeGroupPicture(file);
+        const picture = await makeGroupPicture(file);
+        if (!picture) return;
+        pendingGroupPicture = picture;
         showNewGroupPicturePreview();
     } catch (error) { window.showAppNotice(error.message); }
 };
@@ -349,11 +335,11 @@ function renderSearchResults(users, rooms) {
     if (users.length === 0) { userSection.innerHTML += `<div style="font-size: 12px; color: #9ca3af; padding: 6px 10px;">ไม่พบรายชื่อเพื่อน</div>`; } 
     else {
         users.forEach(u => {
-            const name = `${u.first_name || ''} ${u.last_name || ''}`.trim() || 'ไม่ระบุชื่อ';
+            const [line1, line2] = personLines(u.student_id);
             const item = document.createElement('div');
             item.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 6px;';
             item.innerHTML = `
-                <div><div style="font-weight: 600; font-size: 14px; color: #1f2937;">${escapeCourseHTML(studentIdLabel(u.student_id))}</div><div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(name)}</div></div>
+                <div><div style="font-weight: 600; font-size: 14px; color: #1f2937;">${escapeCourseHTML(line1)}</div><div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(line2)}</div></div>
                 <button style="background: #10b981; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-user-plus"></i> เพิ่มเพื่อน</button>
             `;
             item.querySelector('button').addEventListener('click', () => sendFriendRequest(u.student_id));
@@ -387,7 +373,7 @@ window.sendFriendRequest = async function(targetStudentId) {
         if (existing && existing.length > 0) return window.showAppNotice('คุณและผู้ใช้นี้มีความสัมพันธ์หรือส่งคำขอกันอยู่แล้วครับ');
         const { error } = await supabaseClient.from('friendships').insert([{ requester_id: myStudentId, receiver_id: targetStudentId, status: 'pending' }]);
         if (error) throw error;
-        showSuccessModal('สำเร็จ!', `ส่งคำขอเป็นเพื่อนกับ ${studentIdLabel(targetStudentId)} แล้ว!`);
+        showSuccessModal('สำเร็จ!', `ส่งคำขอเป็นเพื่อนกับ ${personLabel(targetStudentId)} แล้ว!`);
     } catch (err) { window.showAppNotice('เกิดข้อผิดพลาดในการส่งคำขอ: ' + err.message); }
 };
 

@@ -268,7 +268,7 @@
     position: relative;
     isolation: isolate;
     flex: none;
-    min-height: 224px;
+    min-height: 272px;
     border: 1px solid #74432f;
     border-radius: 17px;
     overflow: hidden;
@@ -319,6 +319,29 @@
     box-shadow: 0 0 0 6px #ffac7425;
 }
 #default-avatar-icon { position: absolute; font-size: clamp(23px, 4vw, 40px); }
+/* รูปอยู่ในวงกลมเสมอ ไม่ว่ารูปต้นฉบับจะสูงหรือกว้างแค่ไหน */
+.app-shell .avatar-wrapper { position: relative; overflow: visible; }
+.app-shell .avatar-wrapper #profile-avatar-img {
+    position: absolute; inset: 0; z-index: 1;
+    width: 100%; height: 100%; border: 0; border-radius: 50%;
+    object-fit: cover; box-shadow: none;
+}
+.app-shell .avatar-wrapper .edit-avatar-btn { z-index: 2; }
+
+/* หน้าต่างครอปรูป (js/image-crop.js) */
+.app-shell .image-crop-dialog { width: min(820px, 94vw); max-width: none; padding: 22px; }
+.image-crop-dialog h3 { margin: 0 36px 4px 0; color: var(--sut-ink); font-size: 18px; }
+.image-crop-hint { margin: 0 0 12px; color: var(--sut-muted); font-size: 13px; }
+.image-crop-stage { height: min(60dvh, 480px); border-radius: 12px; overflow: hidden; background: #2b1d19; }
+.image-crop-stage img { display: block; max-width: 100%; }
+.image-crop-modal.is-round :is(.cropper-view-box, .cropper-face) { border-radius: 50%; }
+.image-crop-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.image-crop-actions button {
+    min-height: 40px; padding: 0 18px; border-radius: 10px; font: inherit; font-size: 14px; cursor: pointer;
+}
+.image-crop-cancel { border: 1px solid var(--sut-line); background: #fff; color: var(--sut-ink); }
+.image-crop-confirm { border: 1px solid var(--sut-action); background: var(--sut-action); color: #fff; font-weight: 600; }
+.image-crop-actions button:focus-visible { outline: none; box-shadow: var(--sut-focus); }
 .app-shell :is(.edit-bg-btn, .edit-avatar-btn) {
     background: #fff4ec;
     color: var(--sut-ember);
@@ -795,7 +818,7 @@
     .app-shell .profile-btn { padding-inline: 7px; font-size: 11px; }
     .app-shell #logout-btn span { display: none; }
     .app-shell .menu-item { min-height: 39px; font-size: 12px; }
-    .app-shell .profile-bg-container { min-height: 155px; }
+    .app-shell .profile-bg-container { min-height: 190px; }
     .app-shell .profile-glass-grid { grid-template-columns: minmax(0, 1fr); }
     .app-shell .profile-avatar-section { padding-bottom: 18px; }
     .app-shell .review-search-wrap input, #ai-msg-input, #community-msg-input { font-size: 16px !important; }
