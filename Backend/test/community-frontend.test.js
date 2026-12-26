@@ -60,7 +60,7 @@ const queries = (answer, log = []) => table => {
 };
 
 test('chat messages and shared timetables from other people are shown as text', () => {
-    const { sandbox, node } = page(['community-rooms.js', 'schedule-sharing.js'], queries());
+    const { sandbox, node } = page(['community-core.js', 'community-rooms.js', 'schedule-sharing.js'], queries());
     const box = node('.chat-history');
     sandbox.renderSingleMessage({ sender_id: ATTACK, message: ATTACK });
     const courses = [{ code: ATTACK, name: ATTACK, day: ATTACK, start: 9.5, end: 12 }, { code: 'X1', name: "WOMEN'S HEALTH &quot;", no_time: true }, null, { code: 5 }];
@@ -79,7 +79,7 @@ test('chat messages and shared timetables from other people are shown as text', 
 });
 
 test('group names and join requests are shown as text', async () => {
-    const { sandbox, node } = page(['community-rooms.js', 'community-members.js'], queries(({ table }) => ({
+    const { sandbox, node } = page(['community-core.js', 'community-rooms.js', 'community-members.js'], queries(({ table }) => ({
         data: table === 'chat_rooms' ? [{ id: 1, name: ATTACK, is_private: false }] : [{ room_id: 1, student_id: ATTACK }]
     })));
     sandbox.loadFriendsData = async () => {};
@@ -97,7 +97,7 @@ test('group names and join requests are shown as text', async () => {
 test('choosing a private group creates a private group', async () => {
     for (const choice of ['private', 'public']) {
         const log = [];
-        const { sandbox, node } = page(['community-rooms.js'], queries(() => ({ data: { id: 1 } }), log));
+        const { sandbox, node } = page(['community-core.js', 'community-rooms.js'], queries(() => ({ data: { id: 1 } }), log));
         sandbox.loadChatRooms = async () => {};
         node('new-group-name').value = 'กลุ่ม';
         node('new-group-type').value = choice;

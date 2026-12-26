@@ -75,6 +75,10 @@ async function loadChatRooms() {
                 return 0;
             });
 
+            const dmFriendIds = sortedRooms.filter(room => room.name.startsWith('DM_'))
+                .map(room => room.name.replace('DM_', '').split('_').find(id => id !== myId));
+            await loadStudentIdLabels(dmFriendIds);
+
             sortedRooms.forEach(room => {
                 const isPinned = pinnedChats.includes(room.id);
                 const isActive = currentChatRoomId === room.id;
@@ -85,9 +89,9 @@ async function loadChatRooms() {
                 if (room.name.startsWith('DM_')) {
                     const ids = room.name.replace('DM_', '').split('_');
                     const friendId = ids[0] === myId ? ids[1] : ids[0];
-                    displayName = `${friendId}`;
+                    displayName = studentIdLabel(friendId);
                     avatarClass = 'room-avatar--dm';
-                    avatarHtml = `${escapeCourseHTML(friendId.charAt(0).toUpperCase())}<span class="room-avatar__online"></span>`;
+                    avatarHtml = `${escapeCourseHTML(displayName.charAt(0).toUpperCase())}<span class="room-avatar__online"></span>`;
                 } else if (isGroupPicture(room.room_image)) {
                     // isGroupPicture รับเฉพาะ data:image/jpeg;base64 ที่มีแต่ตัวอักษร base64 จึงใส่ใน src ได้ปลอดภัย
                     avatarHtml = `<img src="${room.room_image}" alt="">`;
@@ -145,6 +149,7 @@ async function loadMessages(roomId) {
     const { data: messages, error } = await supabaseClient.from('chat_messages').select('*').eq('room_id', roomId).order('created_at', { ascending: true });
     const chatBox = document.querySelector('.chat-history');
     if (chatBox) chatBox.innerHTML = ''; 
+    if (messages?.length) await loadStudentIdLabels(messages.map(msg => msg.sender_id));
     if (messages && messages.length > 0) messages.forEach(msg => renderSingleMessage(msg));
 }
 
@@ -167,7 +172,7 @@ function renderSingleMessage(msg) {
             const jsonStr = msg.message.replace('SYS_SHARE:', '');
             const payload = JSON.parse(jsonStr);
             
-            const headerHtml = isMe ? '' : `<strong class="community-msg__sender"><i class="fa-solid fa-user" aria-hidden="true"></i> ${escapeCourseHTML(msg.sender_id)}</strong>`;
+            const headerHtml = isMe ? '' : `<strong class="community-msg__sender"><i class="fa-solid fa-user" aria-hidden="true"></i> ${escapeCourseHTML(studentIdLabel(msg.sender_id))}</strong>`;
 
             msgDiv.innerHTML = `
                 ${headerHtml}
@@ -189,7 +194,7 @@ function renderSingleMessage(msg) {
         if (isMe) {
             msgDiv.innerText = msg.message;
         } else {
-            msgDiv.innerHTML = `<strong class="community-msg__sender">${escapeCourseHTML(msg.sender_id)}</strong>${escapeCourseHTML(msg.message)}`;
+            msgDiv.innerHTML = `<strong class="community-msg__sender">${escapeCourseHTML(studentIdLabel(msg.sender_id))}</strong>${escapeCourseHTML(msg.message)}`;
         }
     }
 
@@ -316,9 +321,10 @@ if (!keyword) {
     try {
         const pattern = JSON.stringify(`%${keyword.replace(/[\\%_]/g, '\\$&')}%`);
         const { data: users, error: userError } = await supabaseClient.from('profile_directory')
-            .select('student_id, first_name, last_name').neq('student_id', myStudentId)
-            .or(`student_id.ilike.${pattern},first_name.ilike.${pattern},last_name.ilike.${pattern}`).limit(10);
+            .select('student_id, first_name, last_name, reported_student_id').neq('student_id', myStudentId)
+            .or(`student_id.ilike.${pattern},reported_student_id.ilike.${pattern},first_name.ilike.${pattern},last_name.ilike.${pattern}`).limit(10);
         if (userError) throw userError;
+        rememberStudentIds(users);
 
         const { data: rooms, error: roomError } = await supabaseClient.from('chat_rooms').select('id, name, is_private').ilike('name', `%${keyword}%`).limit(10);
         if (roomError) throw roomError;
@@ -347,7 +353,7 @@ function renderSearchResults(users, rooms) {
             const item = document.createElement('div');
             item.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 6px;';
             item.innerHTML = `
-                <div><div style="font-weight: 600; font-size: 14px; color: #1f2937;">${escapeCourseHTML(u.student_id)}</div><div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(name)}</div></div>
+                <div><div style="font-weight: 600; font-size: 14px; color: #1f2937;">${escapeCourseHTML(studentIdLabel(u.student_id))}</div><div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(name)}</div></div>
                 <button style="background: #10b981; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: 'Prompt', sans-serif;"><i class="fa-solid fa-user-plus"></i> เพิ่มเพื่อน</button>
             `;
             item.querySelector('button').addEventListener('click', () => sendFriendRequest(u.student_id));
@@ -381,7 +387,7 @@ window.sendFriendRequest = async function(targetStudentId) {
         if (existing && existing.length > 0) return window.showAppNotice('คุณและผู้ใช้นี้มีความสัมพันธ์หรือส่งคำขอกันอยู่แล้วครับ');
         const { error } = await supabaseClient.from('friendships').insert([{ requester_id: myStudentId, receiver_id: targetStudentId, status: 'pending' }]);
         if (error) throw error;
-        showSuccessModal('สำเร็จ!', `ส่งคำขอเป็นเพื่อนกับ ${targetStudentId} แล้ว!`);
+        showSuccessModal('สำเร็จ!', `ส่งคำขอเป็นเพื่อนกับ ${studentIdLabel(targetStudentId)} แล้ว!`);
     } catch (err) { window.showAppNotice('เกิดข้อผิดพลาดในการส่งคำขอ: ' + err.message); }
 };
 

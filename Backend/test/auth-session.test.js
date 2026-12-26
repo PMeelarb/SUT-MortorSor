@@ -336,14 +336,14 @@ test('viewing a friend uses only the directory and clears private fields from th
             ? { first_name: 'Own fixture', age: '21', major: 'Own major' }
             : { first_name: name, age: 'not in the public projection', major: 'Private major' } };
     } }) }) });
-    load('js/profile-session.js', 'js/initialization.js', 'js/community-members.js');
+    load('js/profile-session.js', 'js/initialization.js', 'js/community-core.js', 'js/community-members.js');
     await sandbox.checkUserSession();
     await sandbox.fetchStudentProfileOnLogin();
     assert.equal(elements.get('profile-age').value, '21');
 
     const friendId = 'B6812345';
     await sandbox.viewFriendProfile(friendId);
-    assert.deepEqual(calls.at(-1), ['profile_directory', 'first_name,last_name', friendId]);
+    assert.deepEqual(calls.at(-1), ['profile_directory', 'first_name,last_name,reported_student_id', friendId]);
     assert.equal(elements.get('display-profile-name').textContent, name);
     assert.equal(elements.get('profile-age').value, '');
     assert.equal(elements.get('profile-year-level').value, '');

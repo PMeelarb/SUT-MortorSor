@@ -77,10 +77,11 @@ window.inviteFriendToGroup = async function() {
 
         const { data: profiles, error: directoryError } = await supabaseClient
             .from('profile_directory')
-            .select('student_id, first_name, last_name')
+            .select('student_id, first_name, last_name, reported_student_id')
             .in('student_id', friendIds);
 
         if (directoryError) throw directoryError;
+        rememberStudentIds(profiles);
         const profileMap = new Map(profiles.map(p => [p.student_id, `${p.first_name || ''} ${p.last_name || ''}`.trim()]));
 
         let htmlContent = '<div style="max-height: 300px; overflow-y: auto; text-align: left; padding: 5px;">';
@@ -91,10 +92,10 @@ window.inviteFriendToGroup = async function() {
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 10px; border-bottom: 1px solid #e5e7eb; transition: background 0.2s;" onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='transparent'">
                     <div style="display: flex; align-items: center; gap: 12px;">
                         <div style="width: 40px; height: 40px; background: #dbeafe; color: #2563eb; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px;">
-                            ${escapeCourseHTML(fId.substring(0, 1))}
+                            ${escapeCourseHTML(studentIdLabel(fId).substring(0, 1))}
                         </div>
                         <div>
-                            <div style="font-weight: 600; font-size: 14px; color: #111;">${escapeCourseHTML(fId)}</div>
+                            <div style="font-weight: 600; font-size: 14px; color: #111;">${escapeCourseHTML(studentIdLabel(fId))}</div>
                             <div style="font-size: 12px; color: #6b7280;">${escapeCourseHTML(fName)}</div>
                         </div>
                     </div>
@@ -160,7 +161,7 @@ window.confirmInviteToGroup = async function(targetId) {
         Swal.fire({
             icon: 'success',
             title: 'สำเร็จ!',
-            text: `เชิญ ${targetId} เข้ากลุ่มเรียบร้อยแล้ว!`,
+            text: `เชิญ ${studentIdLabel(targetId)} เข้ากลุ่มเรียบร้อยแล้ว!`,
             timer: 2000,
             showConfirmButton: false,
             scrollbarPadding: false, 
