@@ -182,11 +182,19 @@ function initReviewSystem() {
             return;
         }
 
+        // ชื่อและรหัสที่ผู้รีวิวพิมพ์ตอนสมัคร แทนคีย์บัญชี U-...
+        try {
+            await loadStudentIdLabels(reviews.map(rev => rev.student_id));
+        } catch (err) {
+            console.error('โหลดชื่อผู้รีวิวไม่สำเร็จ:', err);
+        }
+
       reviews.forEach(rev => {
             const reviewerName = rev.student_id; 
+            const reviewerLabel = personLabel(reviewerName);
             const dateObj = rev.created_at ? new Date(rev.created_at) : new Date();
             const dateStr = dateObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
-            const initial = escapeCourseHTML(reviewerName.charAt(0).toUpperCase());
+            const initial = escapeCourseHTML(avatarLetter(studentName(reviewerName) || reviewerLabel));
 
             // เช็คว่าเป็นรีวิวของเราไหม ถ้าใช่ให้แสดงปุ่มลบ
             const myStudentId = localStorage.getItem('sut_student_id');
@@ -199,7 +207,7 @@ function initReviewSystem() {
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px;">
                         <div style="display: flex; align-items: center; gap: 15px;">
                             <div style="width: 45px; height: 45px; background: #10b981; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold;">${initial}</div>
-                            <div><div style="font-weight: 600; color: #111; font-size: 15px;">${escapeCourseHTML(reviewerName)}</div><div style="color: #9ca3af; font-size: 12px;">on ${dateStr}</div></div>
+                            <div><div style="font-weight: 600; color: #111; font-size: 15px;">${escapeCourseHTML(reviewerLabel)}</div><div style="color: #9ca3af; font-size: 12px;">on ${dateStr}</div></div>
                         </div>
                     </div>
                     <div style="margin-bottom: 12px;">${generateStars(rev.rating)}</div>
