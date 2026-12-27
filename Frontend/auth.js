@@ -5,8 +5,26 @@
 // ==========================================
 const { url: supabaseUrl, publishableKey: supabaseKey } = window.sutSupabaseConfig || {};
 // 🚀 แก้ไข: เปลี่ยนชื่อเป็น supabaseClient เพื่อไม่ให้ชนกับระบบ
+// ลิงก์จากอีเมล (รีเซ็ตรหัสผ่าน / ยืนยันอีเมล) ส่ง token มาใน #hash: อ่านก่อนที่ Supabase จะลบออก
+const authLinkHash = new URLSearchParams(window.location.hash.slice(1));
+const authLinkType = authLinkHash.get('type') || '';
+const authLinkError = authLinkHash.get('error_code') || authLinkHash.get('error') || '';
+// หน้าที่ลิงก์ในอีเมลพากลับมา ต้องอยู่ใน Redirect URLs ของ Supabase
+const authReturnUrl = window.location.origin + window.location.pathname;
 const supabaseClient = supabaseUrl && supabaseKey && window.supabase
     ? window.supabase.createClient(supabaseUrl, supabaseKey) : null;
+let passwordRecoveryReady = false;
+function openPasswordReset() {
+    passwordRecoveryReady = true;
+    switchAuthView('view-reset');
+    const subtitle = document.getElementById('reset-subtitle');
+    if (subtitle) subtitle.textContent = 'ตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ';
+    document.querySelectorAll('#form-reset input, #form-reset button').forEach(field => { field.disabled = false; });
+}
+// ลงทะเบียนทันที: Supabase แจ้ง PASSWORD_RECOVERY ตอนอ่าน token จากลิงก์
+supabaseClient?.auth.onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') setTimeout(openPasswordReset, 0);
+});
 
 // ==========================================
 // ฟังก์ชันสลับหน้าต่าง (Login / Register / Forgot)
@@ -206,7 +224,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const { data: authData, error: authError } = await supabaseClient.auth.signUp({
                     email,
                     password: password.value,
-                    options: { data: { student_profile: {
+                    options: { emailRedirectTo: authReturnUrl, data: { student_profile: {
                         reported_student_id: studentId, first_name: firstName, last_name: lastName, faculty, major
                     } } }
                 });
@@ -241,11 +259,127 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     
-    // ระบบลืมรหัสผ่าน (จำลอง)
+    // ลืมรหัสผ่าน: Supabase ส่งลิงก์ไปที่อีเมล ลิงก์พากลับมาหน้านี้ที่ view-reset
     if (forgotForm) {
-        forgotForm.addEventListener('submit', (e) => {
+        forgotForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            window.showAppNotice('ระบบกำลังอยู่ในช่วงพัฒนาครับ');
+            const button = forgotForm.querySelector('button[type="submit"]');
+            if (button.disabled) return;
+            const email = document.getElementById('forgot-email').value.trim();
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = 'กำลังส่งลิงก์…';
+            let cooldown = false;
+            try {
+                const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: authReturnUrl });
+                if (error) {
+                    window.showAppNotice(error.status === 429 || /rate limit/i.test(error.message || '')
+                        ? 'ขอลิงก์บ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่ครับ'
+                        : 'ส่งลิงก์รีเซ็ตรหัสผ่านไม่สำเร็จ กรุณาตรวจอีเมลแล้วลองใหม่ครับ');
+                    return;
+                }
+                // ไม่บอกว่ามีบัญชีหรือไม่ เพื่อไม่ให้ใช้ตรวจอีเมลของคนอื่นได้
+                cooldown = true;
+                window.showAppNotice('ถ้าอีเมลนี้มีบัญชีอยู่ ระบบส่งลิงก์ตั้งรหัสผ่านใหม่ไปแล้ว กรุณาตรวจกล่องจดหมายและโฟลเดอร์สแปมครับ', { title: 'ส่งลิงก์แล้ว' });
+            } catch {
+                window.showAppNotice('ติดต่อระบบไม่สำเร็จ กรุณาลองใหม่ครับ');
+            } finally {
+                if (!cooldown) {
+                    button.textContent = label;
+                    button.disabled = false;
+                } else {
+                    // กันกดซ้ำ: Supabase จำกัดจำนวนอีเมลต่อชั่วโมง
+                    let left = 60;
+                    const tick = () => {
+                        if (left <= 0) { button.textContent = label; button.disabled = false; return; }
+                        button.textContent = `ส่งอีกครั้งได้ใน ${left--} วินาที`;
+                        setTimeout(tick, 1000);
+                    };
+                    tick();
+                }
+            }
         });
+    }
+
+    // ตั้งรหัสผ่านใหม่หลังเปิดลิงก์จากอีเมล
+    const resetForm = document.getElementById('form-reset');
+    if (resetForm) {
+        resetForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const button = resetForm.querySelector('button[type="submit"]');
+            if (button.disabled || !passwordRecoveryReady) return;
+            const password = document.getElementById('reset-password');
+            const confirm = document.getElementById('reset-password-confirm');
+            if (password.value !== confirm.value) {
+                window.showAppNotice('รหัสผ่านทั้งสองช่องไม่ตรงกันครับ');
+                return;
+            }
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = 'กำลังบันทึก…';
+            let done = false;
+            try {
+                const { data, error } = await supabaseClient.auth.updateUser({ password: password.value });
+                if (error) {
+                    window.showAppNotice(error.code === 'same_password'
+                        ? 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสเดิมครับ'
+                        : error.code === 'weak_password'
+                            ? 'รหัสผ่านง่ายเกินไป กรุณาตั้งให้ยาวขึ้นหรือผสมตัวเลขและตัวอักษรครับ'
+                            : error.code === 'session_not_found' || error.status === 401 || error.status === 403
+                                ? 'ลิงก์หมดอายุแล้ว กรุณาขอลิงก์ใหม่ครับ'
+                                : 'บันทึกรหัสผ่านใหม่ไม่สำเร็จ กรุณาลองใหม่ครับ');
+                    return;
+                }
+                done = true;
+                const email = data?.user?.email || '';
+                const { error: signOutError } = await supabaseClient.auth.signOut({ scope: 'local' });
+                if (signOutError) throw signOutError;
+                passwordRecoveryReady = false;
+                resetForm.reset();
+                document.getElementById('login-email').value = email;
+                switchAuthView('view-login');
+                window.showAppNotice('ตั้งรหัสผ่านใหม่แล้ว เข้าสู่ระบบด้วยรหัสผ่านใหม่ได้เลยครับ', { title: 'สำเร็จ' });
+            } catch {
+                window.showAppNotice(done
+                    ? 'ตั้งรหัสผ่านใหม่แล้ว แต่ออกจากระบบชั่วคราวไม่สำเร็จ กรุณาโหลดหน้าใหม่แล้วเข้าสู่ระบบครับ'
+                    : 'ติดต่อระบบไม่สำเร็จ กรุณาลองใหม่ครับ');
+            } finally {
+                password.value = '';
+                confirm.value = '';
+                button.textContent = label;
+                button.disabled = !passwordRecoveryReady;
+            }
+        });
+    }
+
+    // เปิดหน้านี้จากลิงก์ในอีเมล
+    if (authLinkError) {
+        history.replaceState(null, '', authReturnUrl);
+        switchAuthView(authLinkType === 'recovery' || authLinkError === 'otp_expired' ? 'view-forgot' : 'view-login');
+        window.showAppNotice(authLinkError === 'otp_expired'
+            ? 'ลิงก์ในอีเมลหมดอายุหรือถูกใช้ไปแล้ว กรุณาขอลิงก์ใหม่ครับ'
+            : 'ลิงก์ในอีเมลใช้ไม่ได้ กรุณาลองใหม่ครับ');
+    } else if (authLinkType === 'recovery') {
+        switchAuthView('view-reset');
+        supabaseClient.auth.getSession().then(({ data, error }) => {
+            if (passwordRecoveryReady) return;
+            if (!error && data?.session) openPasswordReset();
+            else {
+                switchAuthView('view-forgot');
+                window.showAppNotice('ลิงก์ในอีเมลหมดอายุหรือถูกใช้ไปแล้ว กรุณาขอลิงก์ใหม่ครับ');
+            }
+        }).catch(() => window.showAppNotice('ติดต่อระบบไม่สำเร็จ กรุณาโหลดหน้าใหม่ครับ'));
+    } else if (authLinkType === 'signup' || authLinkType === 'email_change') {
+        // ยืนยันอีเมลแล้ว: Supabase สร้าง session ให้ เข้าใช้งานต่อได้เลย
+        supabaseClient.auth.getSession().then(({ data }) => {
+            const identity = data?.session ? studentSessionIdentity(data.session.user) : null;
+            if (identity) {
+                localStorage.setItem('sut_student_id', identity.studentId);
+                window.location.replace('index.html');
+            } else {
+                history.replaceState(null, '', authReturnUrl);
+                window.showAppNotice('ยืนยันอีเมลแล้ว เข้าสู่ระบบได้เลยครับ', { title: 'สำเร็จ' });
+            }
+        }).catch(() => window.showAppNotice('ติดต่อระบบไม่สำเร็จ กรุณาโหลดหน้าใหม่ครับ'));
     }
 });

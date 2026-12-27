@@ -19,12 +19,13 @@ function browser(auth = {}) {
     const listeners = [];
     const elements = new Map();
     const storage = new Map([['sut_student_id', 'OLD-ACCOUNT']]);
-    const supabaseClient = { auth };
+    const supabaseClient = { auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), ...auth } };
     const sandbox = {
         supabaseClient, supabase: { createClient: () => supabaseClient },
         sutSupabaseConfig: { url: 'https://fixture.example.test', publishableKey: 'fixture-publishable' },
         aiChatConfig: { apiBaseUrl: 'http://fixture.invalid' },
-        location: { replace: url => navigation.push(url) },
+        location: { replace: url => navigation.push(url), hash: '', origin: 'https://site.example.test', pathname: '/auth.html' },
+        URLSearchParams,
         localStorage: {
             getItem: name => storage.get(name) ?? null,
             setItem: (name, value) => storage.set(name, value),
@@ -118,6 +119,8 @@ for (const scenario of ['session issued', 'email confirmation required', 'obfusc
         await submit({ preventDefault() {} });
         assert.equal(supplied.options.data.student_profile.reported_student_id, studentId);
         assert.equal(supplied.options.data.student_profile.major, 'Major');
+        // The confirmation link returns to this site, not the Supabase default.
+        assert.equal(supplied.options.emailRedirectTo, 'https://site.example.test/auth.html');
         assert.equal(elements.get('reg-password').value, '');
         if (scenario === 'session issued') {
             assert.deepEqual(navigation, ['index.html']);
