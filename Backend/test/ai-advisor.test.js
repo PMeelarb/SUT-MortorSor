@@ -1295,3 +1295,127 @@ test('time of day, credits and a name keyword narrow the list; an impossible fil
     assert.match(refined.reply, /วันพุธ ช่วงเช้า/);
     assert.doesNotMatch(refined.reply, /13:00–16:00/);
 });
+
+// ---- 20-question acceptance test (2026-12-28): one named course, one named section ----
+function namedCourseSetup() {
+    const group = (code, section, meetings, extra = {}) => ({ courseCode: code, courseName: `วิชา ${code}`, credits: 3, classId: `${code}-${section}`,
+        section, academicYear: 2569, semester: 2, meetings, actionable: meetings.length > 0, ...extra });
+    const at = (day, start, end) => [{ day, start, end }];
+    const all = {
+        TEST1001: [group('TEST1001', '19', at('อังคาร', '09:00', '12:00')), group('TEST1001', '24', at('พฤหัสบดี', '13:00', '16:00')),
+            group('TEST1001', '3', at('จันทร์', '15:00', '18:00')), group('TEST1001', '7', [])],
+        TEST1002: [group('TEST1002', '1', at('อังคาร', '13:00', '16:00'))],
+        TEST1003: [group('TEST1003', '1', at('อังคาร', '14:00', '17:00'))],
+        OUT2001: [group('OUT2001', '1', at('ศุกร์', '09:00', '12:00'))]
+    };
+    const course = code => ({ courseCode: code, courseName: `วิชา ${code}`, credits: 3 });
+    const term = { academicYear: 2569, semester: 2, published: true };
+    const calls = { read: 0, readCourse: [], model: 0 };
+    const plan = ['TEST1001', 'TEST1002', 'TEST1003'];
+    const advisor = createAIAdvisor({
+        repository: {
+            async read() {
+                calls.read++;
+                return copy({ ...evidence, plan: plan.map(course), offerings: plan.flatMap(code => all[code]), term });
+            },
+            async readCourse(search) {
+                calls.readCourse.push(search);
+                const found = Boolean(all[search.code]);
+                return copy({ program: null, plan: found ? [course(search.code)] : [], offerings: all[search.code] || [], term,
+                    placement: null, sources: [{ id: 'oracle-catalog', label: 'catalog' }], warnings: [] });
+            }
+        },
+        complete: async () => { calls.model++; return JSON.stringify({ answerType: 'insufficient', courseCodes: [], classIds: [] }); }
+    });
+    const ask = (message, extra = {}) => advisor.chat({ message, context, presentation: 'conversation', ...extra });
+    const shown = result => result.academicDetails.cards.map(card => [card.code, card.groups.map(item => item.section)]);
+    return { ask, shown, calls };
+}
+
+test('a question about one section shows that section only, and says so when it does not exist', async () => {
+    const { ask, shown } = namedCourseSetup();
+    for (const wording of ['กลุ่ม 24', 'กลุ่มที่ 24', 'กลุ่มเรียนที่ 24']) {
+        assert.deepEqual(shown(await ask(`วิชา TEST1001 ${wording} เรียนวันไหน เวลาใด`)), [['TEST1001', ['24']]], wording);
+    }
+    const missing = await ask('วิชา TEST1001 กลุ่ม 99 เรียนวันไหน');
+    assert.match(missing.reply, /ไม่พบกลุ่ม 99 ของวิชา TEST1001/);
+    assert.match(missing.reply, /3, 7, 19, 24/);
+    const every = await ask('วิชา TEST1001 เปิดกลุ่มไหนบ้าง');
+    assert.deepEqual(shown(every), [['TEST1001', ['3', '7', '19', '24']]], 'sections are listed in number order');
+    // A course code after the word "กลุ่มเรียน" is not a section number.
+    assert.doesNotMatch((await ask('เปิดกลุ่มเรียน TEST1002 วันไหน')).reply, /ไม่พบกลุ่ม/);
+});
+
+test('adding one named course shows and offers only that course without asking the model', async () => {
+    const { ask, shown, calls } = namedCourseSetup();
+    const single = await ask('เพิ่มวิชา TEST1002 ลงตาราง');
+    assert.deepEqual(shown(single), [['TEST1002', ['1']]]);
+    assert.deepEqual(single.actions, [{ courseCode: 'TEST1002', classId: 'TEST1002-1', section: '1' }]);
+    assert.match(single.reply, /TEST1002 กลุ่ม 1/);
+    assert.equal(single.scheduleOptions.skipPlanAction, true, 'no whole-term button for a one-course request');
+    const section = await ask('เพิ่มวิชา TEST1001 กลุ่ม 24 ลงตาราง');
+    assert.deepEqual(shown(section), [['TEST1001', ['24']]]);
+    assert.equal(section.actions[0].classId, 'TEST1001-24');
+    assert.equal(calls.model, 0);
+});
+
+test('adding a missing section, an unnamed section, a section without times or an unknown course explains why', async () => {
+    const { ask, shown, calls } = namedCourseSetup();
+    const missing = await ask('เพิ่มวิชา TEST1002 กลุ่ม 99 ลงตาราง');
+    assert.match(missing.reply, /ไม่พบกลุ่ม 99 ของวิชา TEST1002/);
+    assert.deepEqual(missing.actions, []);
+    assert.deepEqual(shown(missing), [['TEST1002', ['1']]]);
+    assert.equal(missing.scheduleOptions.skipPlanAction, true);
+    const choose = await ask('เพิ่มวิชา TEST1001 ลงตาราง');
+    assert.match(choose.reply, /TEST1001 .*3 กลุ่ม.*ระบุ/);
+    assert.deepEqual(choose.actions, []);
+    const noTime = await ask('เพิ่มวิชา TEST1001 กลุ่ม 7 ลงตาราง');
+    assert.match(noTime.reply, /TEST1001 กลุ่ม 7.*เวลาเรียน/);
+    assert.deepEqual(noTime.actions, []);
+    const unknown = await ask('เพิ่มวิชา FAKE9999 ลงตาราง');
+    assert.equal(unknown.outcome, 'course_not_found');
+    assert.match(unknown.reply, /ไม่พบรายวิชา FAKE9999/);
+    assert.deepEqual(unknown.actions, []);
+    assert.equal(calls.model, 0);
+});
+
+test('several named courses keep their own sections, clashes are reported, and courses outside the plan are looked up', async () => {
+    const { ask, shown, calls } = namedCourseSetup();
+    const both = await ask('เพิ่มวิชา TEST1001 กลุ่ม 24 กับ TEST1002 กลุ่ม 1 ลงตาราง');
+    assert.deepEqual(shown(both), [['TEST1001', ['24']], ['TEST1002', ['1']]]);
+    assert.deepEqual(both.actions.map(action => action.classId), ['TEST1001-24', 'TEST1002-1']);
+    const clash = await ask('เพิ่มวิชา TEST1002 และ TEST1003 ลงตาราง');
+    assert.deepEqual(clash.actions.map(action => action.courseCode), ['TEST1002']);
+    assert.match(clash.reply, /TEST1003 กลุ่ม 1 เวลาชนกับ TEST1002/);
+    assert.equal(calls.readCourse.length, 0);
+    const outside = await ask('เพิ่มวิชา OUT2001 ลงตาราง');
+    assert.deepEqual(outside.actions.map(action => action.classId), ['OUT2001-1']);
+    assert.deepEqual(calls.readCourse, [{ code: 'OUT2001' }]);
+});
+
+test('a named course without an academic year asks for the year instead of offering the whole term', async () => {
+    const { ask, calls } = namedCourseSetup();
+    const result = await ask('เพิ่มวิชา TEST1002 ลงตาราง', { context: { ...context, academicYear: null } });
+    assert.equal(result.outcome, 'context_required');
+    assert.match(result.reply, /ปีการศึกษา/);
+    assert.equal(calls.read, 0);
+});
+
+test('a whole-term request after a one-course question still shows the whole plan', async () => {
+    const { ask, shown } = namedCourseSetup();
+    const history = [{ role: 'user', content: 'วิชา TEST1002 เปิดกลุ่มไหน' }, { role: 'assistant', content: 'กลุ่ม 1' }];
+    const whole = await ask('แล้วจัดตารางทั้งเทอมให้หน่อย', { history });
+    assert.deepEqual(shown(whole).map(([code]) => code), ['TEST1001', 'TEST1002', 'TEST1003']);
+    const same = await ask('งั้นเพิ่มลงตารางเลย', { history });
+    assert.deepEqual(shown(same).map(([code]) => code), ['TEST1002']);
+});
+
+test('seat questions say there is no seat data and still show the section', async () => {
+    const { ask, shown } = namedCourseSetup();
+    for (const message of ['วิชา TEST1001 กลุ่ม 24 เหลือที่นั่งว่างกี่ที่', 'TEST1001 กลุ่ม 24 เต็มหรือยัง', 'วิชา TEST1001 กลุ่ม 24 เปิดรับอีกกี่คน']) {
+        const result = await ask(message);
+        assert.match(result.reply, /ยังไม่มีข้อมูลจำนวนที่นั่ง/, message);
+        assert.deepEqual(shown(result), [['TEST1001', ['24']]], message);
+    }
+    assert.doesNotMatch((await ask('วิชา TEST1001 มีกี่หน่วยกิต')).reply, /ที่นั่ง/);
+});

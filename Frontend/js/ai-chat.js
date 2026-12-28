@@ -302,7 +302,12 @@ window.sendAIMessage = async function() {
         });
         if (syncAIConversation() !== scope) return;
         if (typeof result.reply !== 'string' || !result.context) throw new Error('รูปแบบคำตอบจากระบบไม่ถูกต้อง');
-        const unchangedView = JSON.stringify(window.getAIChatContext({ forSchedule: true })) === scheduleView;
+        // The course catalog may fill in the curriculum year while the AI answers. That is not a changed view.
+        const current = window.getAIChatContext({ forSchedule: true });
+        const unchangedView = JSON.stringify({ ...current,
+            curriculumYear: scheduled.curriculumYear ?? null }) === scheduleView
+            && (current.curriculumYear === scheduled.curriculumYear
+                || (!scheduled.curriculumYear && current.curriculumYear === result.context.curriculumYear));
         aiConversationContext = { ...(result.conversationContext || result.context) };
         aiConversationId = result.conversationId || null;
         if (!['personal_profile', 'personal_greeting'].includes(result.outcome)) {
@@ -326,7 +331,9 @@ window.sendAIMessage = async function() {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'primary-button advisor-course-button';
-            button.textContent = 'เพิ่มวิชาเหล่านี้ลงตาราง';
+            const [only] = result.actions;
+            button.textContent = result.actions.length === 1 && only.courseCode && only.section
+                ? `เพิ่ม ${only.courseCode} กลุ่ม ${only.section} ลงตาราง` : 'เพิ่มวิชาเหล่านี้ลงตาราง';
             const replyContext = { ...result.context };
             const actions = result.actions.map(action => ({ ...action }));
             const actionSource = result.timetableSource;
@@ -340,6 +347,8 @@ window.sendAIMessage = async function() {
                 button.textContent = added ? 'เพิ่มลงตารางแล้ว' : label;
             });
             bubble.appendChild(button);
+        } else if (Array.isArray(result.actions) && result.actions.length) {
+            addAIHistoryNote(bubble, `ปุ่มเพิ่มวิชาใช้ได้เมื่อหน้าวางแผนการเรียนเปิดชั้นปี ${result.context.yearLevel} เทอม ${result.context.semester} กรุณาเปิดให้ตรงแล้วถามใหม่ครับ`);
         }
         const planReply = Array.isArray(result.sources) && result.sources.some(source => source?.id === 'oracle-plan')
             && ['grounded', 'plan_partial'].includes(result.outcome)

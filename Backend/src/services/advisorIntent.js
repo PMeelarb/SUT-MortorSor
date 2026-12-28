@@ -103,6 +103,25 @@ function courseSearch(message) {
     return term && !/^(?:ไหน|อะไร|นี้|นั้น|เหล่านี้|บ้าง|this|that|which)$/i.test(term) ? { name: term } : null;
 }
 
+// "กลุ่ม 24", "กลุ่มที่ 24", "section A". A course code or a plain word is not a section.
+function requestedSection(message) {
+    const value = message.match(/(?:กลุ่ม(?:เรียน)?(?:\s*ที่)?|เซกชัน|\bsection\b)\s*[:#]?\s*([A-Za-z0-9-]{1,16})(?![A-Za-z0-9-])/i)?.[1];
+    return value && /^(?:[A-Z]|[A-Z-]*\d[A-Z0-9-]*)$/i.test(value) && !COURSE_CODE.test(value) ? value : undefined;
+}
+
+// Every course code in the message with the section written after it.
+function requestedCourses(message) {
+    const found = [...message.matchAll(new RegExp(COURSE_CODE.source, 'g'))];
+    const courses = found.map((match, index) => ({
+        code: match[1].replace(/ /g, '').toUpperCase(),
+        section: requestedSection(found.length === 1 ? message : message.slice(match.index + match[0].length, found[index + 1]?.index))
+    }));
+    return courses.filter((course, index) => courses.findIndex(item => item.code === course.code) === index);
+}
+
+const SEATS = /ที่นั่ง|(?:เหลือ|ว่าง)\s*(?:อีก)?\s*กี่\s*(?:ที่|คน)|เต็ม(?:แล้ว)?(?:หรือ)?(?:ยัง|ไหม|มั้ย)|รับ(?:ได้)?(?:อีก)?\s*กี่\s*คน|\bseats?\b/i;
+const WHOLE_TERM = /ทั้ง(?:เทอม|หมด)|แผน|จัดตาราง/;
+
 function hasNamedCourse(message) {
     return /(?:ราย)?วิชา\s*["“]|course\s*["“]|ชื่อวิชา|course name|(?:ค้นหา|หาข้อมูล|ข้อมูล|รายละเอียด)\s*(?:ราย)?วิชา|(?:find|look up|search for) (?:the )?course/i.test(message);
 }
@@ -170,7 +189,14 @@ function routeMessage(message, history, state) {
     const search = courseSearch(message) || (followUp ? previous?.search : null) || null;
     const match = KEEP_DAY_FREE.test(message) ? null : message.match(DAY) || (clarification && !KEEP_DAY_FREE.test(previous?.message || '') ? previous?.message.match(DAY) : null);
     const add = ADD_TO_SCHEDULE.test(message) || (intent === 'schedule' && followUp && ADD_TO_SCHEDULE.test(previous?.message || ''));
-    const section = message.match(/(?:กลุ่ม|เซกชัน|\bsection\b)\s*[:#]?\s*([A-Za-z0-9-]{1,16})(?![A-Za-z0-9-])/i)?.[1];
+    const section = requestedSection(message);
+    // Courses named in this message, or in the question it follows ("งั้นเพิ่มลงตารางเลย").
+    let requested = requestedCourses(message);
+    if (!requested.length && followUp && previous && intent === 'schedule' && add) {
+        const addText = ADD_TO_SCHEDULE.test(message) ? message : previous.message;
+        if (!WHOLE_TERM.test(addText)) requested = requestedCourses(previous.message);
+        if (section && requested.length === 1) requested = [{ ...requested[0], section }];
+    }
     // A follow-up such as "แล้วเทอม 3 ล่ะ" keeps the category, days and filters of the
     // earlier question; every later refinement since that question is applied in order.
     const continuing = followUp && previous?.intent === 'category_offering'
@@ -197,7 +223,7 @@ function routeMessage(message, history, state) {
     if (resumesCategory || moreOnly) intent = 'category_offering';
     if (intent === 'general' && (clarification || nextTerm || academicFollowUp)
         && ['study_plan', 'course_offering', 'schedule'].includes(state?.currentIntent)) intent = state.currentIntent;
-    return { intent, search, section, day: match ? dayName(match[1] || match[2]) : null, add, category: inferredCategory, days,
+    return { intent, search, section, requested, seats: SEATS.test(message), day: match ? dayName(match[1] || match[2]) : null, add, category: inferredCategory, days,
         filters, page, describe: DESCRIBE.test(message),
         noMorning: category ? thread.reduce((avoid, turn) => CLEAR_MORNING.test(turn) ? false : avoid || NO_MORNING.test(turn), false) : noMorning,
         restrictionTurns: category ? thread : academicThread, showAll, followUp, nextTerm, resumesCategory,

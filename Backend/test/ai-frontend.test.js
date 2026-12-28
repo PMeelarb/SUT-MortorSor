@@ -352,8 +352,29 @@ test('concurrent send is ignored and stale view response supplies no action butt
     resolve({ reply: 'fixture reply', context: { ...context }, actions: [{ courseCode: 'TEST1001', classId: offering.classId, section: 'A' }] });
     await first;
     assert.equal(calls, 1);
-    assert.equal(elements.get('ai-chat-history').children.at(-1).children.length, 2);
+    const bubble = elements.get('ai-chat-history').children.at(-1);
+    assert.ok(!bubble.children.some(child => child.listeners.click), 'no button for a term that is no longer open');
+    assert.match(bubble.children.at(-1).textContent, /ชั้นปี 3 เทอม 2/, 'the page says where the button works');
     assert.equal(sandbox.chatHistoryContext.length, 2);
+});
+
+test('the add button stays when the course catalog resolves the curriculum year while the AI is answering', async () => {
+    const run = async resolvedYear => {
+        const { sandbox, elements } = browser();
+        sandbox.aiChatContext = { curriculumYear: null, academicYear: context.academicYear };
+        let resolve;
+        sandbox.requestAIChat = () => new Promise(done => { resolve = done; });
+        elements.get('ai-msg-input').value = 'เพิ่มวิชา TEST1001 ลงตาราง';
+        const sending = sandbox.sendAIMessage();
+        await Promise.resolve();
+        // course-categories.js does this when the catalog finishes loading.
+        sandbox.aiChatContext = { ...sandbox.aiChatContext, faculty: context.faculty, major: context.major, curriculumYear: resolvedYear };
+        resolve({ reply: 'fixture reply', context: { ...context }, actions: [{ courseCode: 'TEST1001', classId: offering.classId, section: 'A' }] });
+        await sending;
+        return elements.get('ai-chat-history').children.at(-1).children.find(child => child.listeners.click);
+    };
+    assert.equal((await run(context.curriculumYear)).textContent, 'เพิ่ม TEST1001 กลุ่ม A ลงตาราง');
+    assert.equal(await run(context.curriculumYear + 3), undefined, 'a different curriculum still blocks the button');
 });
 
 test('changing the local account marker drops in-flight replies and clears conversation state', async () => {

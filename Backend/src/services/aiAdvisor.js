@@ -212,12 +212,79 @@ function replyIntro(selection, evidence, context, english) {
         : [`ได้เลยครับ จากแผนการเรียนหลักสูตร ${name} (ปีหลักสูตร ${context.curriculumYear}) ชั้นปีที่ ${context.yearLevel} ภาคเรียนที่ ${context.semester} ${plan ? 'มีรายวิชาดังนี้ครับ' : 'ผลการตรวจเป็นดังนี้ครับ'}`];
 }
 
+const sameSection = (group, section) => String(group.section || '').trim().toUpperCase() === String(section).trim().toUpperCase();
+const bySection = (a, b) => String(a.section).localeCompare(String(b.section), undefined, { numeric: true });
+
+function missingSectionText(code, section, groups, context, english) {
+    const known = [...groups].sort(bySection).map(group => group.section).filter(Boolean);
+    const list = known.slice(0, 10).join(', ');
+    const more = known.length - 10;
+    return english
+        ? `Section ${section} of ${code} was not found for ${context.academicYear}/${context.semester}. Sections found: ${list}${more > 0 ? ` and ${more} more` : ''}.`
+        : `ไม่พบกลุ่ม ${section} ของวิชา ${code} สำหรับปีการศึกษา ${context.academicYear}/${context.semester} กลุ่มที่มีคือ ${list}${more > 0 ? ` และอีก ${more} กลุ่ม` : ''}`;
+}
+
+const seatsText = english => english
+    ? 'This system has no seat data, so I cannot say how many seats are left. Please check the registrar site (reg.sut.ac.th).'
+    : 'ระบบยังไม่มีข้อมูลจำนวนที่นั่ง จึงบอกไม่ได้ว่าเหลือกี่ที่ กรุณาตรวจที่ระบบทะเบียน reg.sut.ac.th ครับ';
+
+// The student named the courses, so the choice needs no model: exactly one verified
+// section becomes an action; anything else is explained instead of silently dropped.
+function chooseRequested(requested, evidence, context, { fits, conflicts, english }) {
+    const actions = [];
+    const lines = [];
+    for (const { code, section } of requested) {
+        const groups = evidence.offerings.filter(group => group.courseCode === code);
+        const name = section ? `${code} ${english ? 'section' : 'กลุ่ม'} ${section}` : code;
+        if (!evidence.plan.some(course => course.courseCode === code)) {
+            lines.push(english ? `Course ${code} was not found in the database.` : `ไม่พบรายวิชา ${code} จากฐานข้อมูลที่ระบบตรวจสอบ`);
+            continue;
+        }
+        if (!groups.length) {
+            lines.push(english ? `${name} cannot be added: no section was found for this term.` : `ยังเพิ่ม ${name} ไม่ได้ เพราะไม่พบกลุ่มเรียนของเทอมนี้`);
+            continue;
+        }
+        const matched = section ? groups.filter(group => sameSection(group, section)) : groups;
+        if (!matched.length) {
+            lines.push(missingSectionText(code, section, groups, context, english));
+            continue;
+        }
+        const complete = matched.filter(completeOffering);
+        const usable = complete.filter(fits);
+        const free = usable.filter(group => !conflicts(group));
+        if (!free.length) {
+            const reason = !complete.length ? (english ? 'its class times are incomplete' : 'ข้อมูลเวลาเรียนยังไม่ครบ')
+                : !usable.length ? (english ? 'no section fits the requested conditions' : 'ไม่มีกลุ่มที่ตรงเงื่อนไขที่ขอ')
+                    : (english ? 'it overlaps your timetable' : 'เวลาเรียนชนกับตารางของคุณ');
+            lines.push(english ? `${name} cannot be added: ${reason}.` : `ยังเพิ่ม ${name} ไม่ได้ เพราะ${reason}`);
+            continue;
+        }
+        if (free.length > 1) {
+            const example = [...free].sort(bySection)[0].section;
+            lines.push(english ? `${code} has ${free.length} sections. Tell me which one, for example “add course ${code} section ${example}”.`
+                : `${code} มีให้เลือก ${free.length} กลุ่ม กรุณาระบุเลขกลุ่ม เช่น “เพิ่มวิชา ${code} กลุ่ม ${example} ลงตาราง”`);
+            continue;
+        }
+        const [group] = free;
+        const label = `${code} ${english ? 'section' : 'กลุ่ม'} ${group.section}`;
+        const clash = actions.find(other => conflictsWith(group, other.meetings.map(item =>
+            ({ day: item.day, start: timeMinutes(item.start), end: timeMinutes(item.end) }))));
+        if (clash) {
+            lines.push(english ? `${label} overlaps ${clash.courseCode}, so it is not included.` : `${label} เวลาชนกับ ${clash.courseCode} กลุ่ม ${clash.section} จึงไม่รวมไว้ให้`);
+            continue;
+        }
+        actions.push(group);
+        lines.push(english ? `Ready to add: ${label}` : `พบกลุ่มที่เพิ่มได้: ${label}`);
+    }
+    return { actions, lines };
+}
+
 function creditTotal(courses) {
     if (!courses.length || courses.some(course => course?.credits === null || course?.credits === undefined)) return null;
     return courses.reduce((sum, course) => sum + course.credits, 0);
 }
 
-function renderReply(selection, evidence, context, { day, schedule, availability, english, avoidDays = [], noMorning = false, view } = {}) {
+function renderReply(selection, evidence, context, { day, schedule, availability, english, avoidDays = [], noMorning = false, view, sections = new Map() } = {}) {
     const labelDay = value => english ? WEEKDAYS_EN[value] || 'day unverified' : value || 'ยังยืนยันวันไม่ได้';
     const lines = replyIntro(selection, evidence, context, english);
     if (evidence.unresolvedPlanRows) {
@@ -261,7 +328,10 @@ function renderReply(selection, evidence, context, { day, schedule, availability
     };
     for (const code of selection.codes) {
         const course = evidence.plan.find(item => item.courseCode === code);
-        const groups = evidence.offerings.filter(item => item.courseCode === code);
+        const all = evidence.offerings.filter(item => item.courseCode === code).sort(bySection);
+        const wanted = sections.get(code);
+        const matched = wanted ? all.filter(group => sameSection(group, wanted)) : [];
+        const groups = matched.length ? matched : all;
         const eligible = groups.filter(group => matchesTime(group, day, availability) && fitsRestrictions(group, avoidDays, noMorning)
             && (!schedule || (completeOffering(group) && !conflictsWith(group, schedule))));
         view?.cards.push(courseCard(course, eligible, !groups.length ? missingOffering(code) : eligible.length ? ''
@@ -408,7 +478,7 @@ function renderGroupLine(group, english) {
     const meetings = group.meetings.map(meeting => `${english ? WEEKDAYS_EN[meeting.day] || meeting.day : meeting.day} ${meeting.start}–${meeting.end}`).join(', ');
     const origin = group.reference ? (english ? ` (reference ${group.sourceAcademicYear}/${group.sourceSemester})`
         : ` (เวลาอ้างอิงปี ${group.sourceAcademicYear} เทอม ${group.sourceSemester})`) : '';
-    return `  ◦ ${english ? 'section' : 'กลุ่ม'} ${group.section} — ${meetings}${origin}`;
+    return `  ◦ ${english ? 'section' : 'กลุ่ม'} ${group.section} — ${meetings || (english ? 'time unavailable' : 'เวลาเรียนยังไม่ครบ')}${origin}`;
 }
 
 // GE / free-elective recommendations for the planned term. Only sections with
@@ -540,7 +610,7 @@ function recommendationScope(context, programId) {
 // One course: names, credits, where it sits in the student's program, and its
 // status in the planned term. Oracle has no course description, so the reply
 // says so plainly instead of guessing content from the course name.
-function renderCourseInfo(evidence, context, { describe, english }) {
+function renderCourseInfo(evidence, context, { describe, english, groups }) {
     const course = evidence.plan[0];
     const code = course.courseCode;
     const englishName = course.courseNameEng && course.courseNameEng !== course.courseName ? ` (${course.courseNameEng})` : '';
@@ -560,7 +630,6 @@ function renderCourseInfo(evidence, context, { describe, english }) {
         lines.push(english ? 'This course is not in your program structure in Oracle.' : 'ไม่พบวิชานี้ในโครงสร้างหลักสูตรของคุณใน Oracle');
     }
     if (evidence.term) {
-        const groups = evidence.offerings.filter(group => group.courseCode === code && group.actionable);
         const other = evidence.alternativeTerms?.[code];
         const hint = other ? (english ? ` Latest verified times: ${other.academicYear}/${other.semester}.` : ` มีเวลาเรียนล่าสุดที่ตรวจสอบได้ในปี ${other.academicYear} เทอม ${other.semester}`) : '';
         lines.push(...offeringStatusLines(evidence, context, groups, english));
@@ -839,19 +908,27 @@ function createAIAdvisor({ repository, complete }) {
                     : 'กรุณาระบุรหัสวิชาให้ชัดเจนจากผลค้นต่อไปนี้';
                 return answer('course_ambiguous', `${ask}\n${evidence.plan.map(course => renderCourse(course, english)).join('\n')}`, context, evidence.sources);
             }
+            const [asked] = evidence.plan;
+            const courseGroups = evidence.offerings.filter(group => group.courseCode === asked.courseCode).sort(bySection);
+            const askedGroups = route.section ? courseGroups.filter(group => sameSection(group, route.section)) : [];
+            const notes = [
+                ...(route.seats ? [seatsText(english)] : []),
+                ...(route.section && evidence.plan.length === 1 && courseGroups.length && !askedGroups.length
+                    ? [missingSectionText(asked.courseCode, route.section, courseGroups, context, english)] : [])
+            ];
             let reply;
             if (offeringQuestion) {
                 const view = newView('offering');
                 if (view) view.reason = restrictions;
                 reply = renderReply({ answerType: 'offerings', codes: evidence.plan.map(item => item.courseCode), actions: [] },
-                    evidence, context, { ...route, english, avoidDays, noMorning, view });
+                    evidence, context, { ...route, english, avoidDays, noMorning, view,
+                        sections: new Map(route.section ? [[asked.courseCode, route.section]] : []) });
                 reply = await present(view, reply, context);
             } else if (evidence.plan.length === 1) {
-                reply = renderCourseInfo(evidence, context, { describe: route.describe, english });
+                const groups = askedGroups.length ? askedGroups : courseGroups.filter(group => group.actionable);
+                reply = renderCourseInfo(evidence, context, { describe: route.describe, english, groups });
                 if (conversational) {
-                    const course = evidence.plan[0];
-                    const groups = evidence.offerings.filter(group => group.courseCode === course.courseCode && group.actionable);
-                    extras.academicDetails = { cards: [courseCard(course, groups)], showAll, english };
+                    extras.academicDetails = { cards: [courseCard(asked, groups)], showAll, english };
                     reply = reply.split('\n').slice(1).filter(line => !line.startsWith('  ◦')).join('\n')
                         .replace(/ \(Oracle EXP_COURSE\)/g, '');
                     if (!reply) reply = english ? 'Here’s the course information.' : 'รายละเอียดวิชานี้อยู่ด้านล่างครับ';
@@ -860,11 +937,13 @@ function createAIAdvisor({ repository, complete }) {
                 reply = [english ? 'Several courses match:' : 'พบหลายรายวิชาที่ตรงกันครับ', ...evidence.plan.map(course => `• ${renderCourse(course, english)}`),
                     english ? 'Tell me the exact course code for details.' : 'บอกรหัสวิชาที่ต้องการ แล้วผมจะตรวจรายละเอียดให้ครับ'].join('\n');
             }
-            return answer('grounded', reply, context, evidence.sources);
+            return answer('grounded', [...notes, reply].join('\n'), context, evidence.sources);
         }
 
         // Scheduling without a target year: show the plan; the plan button asks for the year.
-        const deferYear = route.intent === 'schedule' && !context.academicYear;
+        // Named courses need the year: only that term's sections answer the request.
+        const named = route.intent === 'schedule' ? route.requested : [];
+        const deferYear = route.intent === 'schedule' && !context.academicYear && !named.length;
         const includeOfferings = ['course_offering', 'schedule'].includes(route.intent) && !deferYear;
         if (avoidDays.length) extras.scheduleOptions = { excludeDays: avoidDays };
         if (conversational && (noMorning || route.day)) extras.scheduleOptions = { ...extras.scheduleOptions, skipPlanAction: true };
@@ -886,13 +965,33 @@ function createAIAdvisor({ repository, complete }) {
         if (useSavedTime && !validAvailability) {
             return missingReply([english ? 'your available time range' : 'ช่วงเวลาว่าง เช่น 10:00–13:00']);
         }
-        const evidence = await repository.read(context, { includeOfferings, source });
+        let evidence = await repository.read(context, { includeOfferings, source });
         extras.metadata = evidence.metadata;
         if (evidence.program && !context.curriculumYear) {
             context = { ...context, curriculumYear: optionalInteger(evidence.program.curriculumYear, 'curriculumYear', 1900, 3000) };
             if (!context.curriculumYear) throw new AdvisorError('DATA_INCOMPLETE', 'หลักสูตรที่พบยังไม่มีปีหลักสูตรที่ยืนยันได้');
         }
-        if (!evidence.program || !evidence.plan.length) {
+        if (evidence.program && named.length) {
+            const planned = evidence;
+            const found = [];
+            for (const { code } of named) {
+                // Courses outside this year's plan are looked up one by one, like the planner's own check.
+                const from = planned.plan.some(course => course.courseCode === code) ? planned
+                    : await repository.readCourse({ code }, context, { includeOfferings: true, source });
+                const course = from.plan.find(item => item.courseCode === code);
+                if (course) found.push({ course, from });
+            }
+            const offerings = found.flatMap(({ course, from }) => from.offerings.filter(group => group.courseCode === course.courseCode));
+            const term = found[0]?.from.term || planned.term;
+            evidence = { ...planned, plan: found.map(item => item.course), offerings, term, unresolvedPlanRows: 0,
+                alternativeTerms: Object.assign({}, ...found.map(({ from }) => from.alternativeTerms)),
+                sources: [...new Map([planned, ...found.map(item => item.from)].flatMap(item => item.sources).map(item => [item.label, item])).values()],
+                metadata: ['NOT_SYNCED', 'SOURCE_UNAVAILABLE'].includes(planned.metadata?.dataStatus) || !planned.metadata ? planned.metadata
+                    : offeringMetadata(planned.metadata, context, { offerings, found: found.length > 0, published: term?.published }) };
+            extras.metadata = evidence.metadata;
+            extras.scheduleOptions = { ...extras.scheduleOptions, skipPlanAction: true };
+        }
+        if (!evidence.program || (!evidence.plan.length && !named.length)) {
             const outcome = !evidence.program ? evidence.status
                 : evidence.unresolvedPlanRows ? 'plan_incomplete' : 'plan_not_found';
             return answer(outcome, noDataReply(evidence, context, english), context, evidence.sources);
@@ -902,12 +1001,22 @@ function createAIAdvisor({ repository, complete }) {
         const selection = {
             answerType: includeOfferings ? 'offerings' : 'study_plan', codes: courseCodes, actions: []
         };
-        if (route.intent === 'schedule' && route.add) {
+        const namedNotes = route.seats && named.length ? [seatsText(english)] : [];
+        if (named.length) {
+            const choice = chooseRequested(named, evidence, context, { english,
+                fits: group => matchesTime(group, route.day, availability) && fitsRestrictions(group, avoidDays, noMorning),
+                conflicts: group => Boolean(schedule && conflictsWith(group, schedule)) });
+            if (!evidence.plan.length) return answer('course_not_found', choice.lines.join('\n'), context, evidence.sources);
+            if (route.add) {
+                selection.actions = choice.actions;
+                namedNotes.push(...choice.lines);
+            }
+        } else if (route.intent === 'schedule' && route.add) {
             const eligible = evidence.offerings.filter(course => matchesTime(course, route.day, availability)
                 && completeOffering(course) && (!schedule || !conflictsWith(course, schedule))
                 && fitsRestrictions(course, avoidDays, noMorning)
                 && (!route.search?.code || route.search.code === course.courseCode)
-                && (!route.section || route.section.toUpperCase() === course.section.toUpperCase()));
+                && (!route.section || sameSection(course, route.section)));
             if (eligible.length) {
                 const counts = new Map();
                 for (const course of eligible) counts.set(course.courseCode, (counts.get(course.courseCode) || 0) + 1);
@@ -949,7 +1058,11 @@ function createAIAdvisor({ repository, complete }) {
             ? (english ? 'Tell me the academic year so I can filter the sections.' : 'บอกปีการศึกษาที่ต้องการ แล้วผมจะคัดกลุ่มเรียนตามเงื่อนไขให้ครับ')
             : (english ? 'To place these in your timetable, press “Add to timetable” below and pick the academic year, or just tell me the year.'
                 : 'ถ้าต้องการจัดลงตาราง กดปุ่ม “จัดลงตาราง” ด้านล่างแล้วเลือกปีการศึกษา หรือบอกปีการศึกษาที่ต้องการได้เลยครับ');
-        const reply = await present(view, renderReply(selection, evidence, context, { day: route.day, schedule, availability, english, avoidDays, noMorning, view }), context)
+        const sections = new Map(named.filter(item => item.section).map(item => [item.code, item.section]));
+        const rendered = renderReply(selection, evidence, context, { day: route.day, schedule, availability, english, avoidDays, noMorning, view, sections });
+        // In chat the note replaces the general opening line; elsewhere it comes first.
+        if (view && namedNotes.length) view.label = namedNotes.join('\n');
+        const reply = await present(view, view ? rendered : [...namedNotes, rendered].join('\n'), context)
             + (deferYear ? `\n${nextStep}` : '');
         if (session) {
             const scope = recommendationScope(context, evidence.program.programId);
