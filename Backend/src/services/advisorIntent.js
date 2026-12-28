@@ -1,6 +1,7 @@
 const { dayName } = require('./academicData');
 
-const COURSE_CODE = /(?:^|[^a-zA-Z0-9])([a-zA-Z]{2,8}-?\d{3,8}|[A-Z]{2,8} \d{3,8}|\d{6,8})(?![a-zA-Z0-9])/;
+// SUT codes are three letters and six digits; the page shows them as "DGT01 0310".
+const COURSE_CODE = /(?:^|[^a-zA-Z0-9])((?![sS][eE][cC])(?:[a-zA-Z]{3}|[A-Z]{3}[\s-]+)\d{2}[\s-]+\d{4}|[a-zA-Z]{2,8}-?\d{3,8}|[A-Z]{2,8} \d{3,8}|\d{6,8})(?![a-zA-Z0-9])/;
 const DAY = /(?:วัน)?(จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)|\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 // Course categories come from the program structure (EXP_PROGRAMSTRUCTURE headings).
 const GEN_ED = /(?:^|[^a-z0-9])(?:g[\s.]*e|gen\s*-?\s*ed)(?![a-z0-9])|ศึกษาทั่วไป|เจ\s*อี|จี\s*อี|\bgeneral education\b/i;
@@ -93,9 +94,14 @@ function requestedProfileFields(message) {
     return Object.keys(PROFILE_FIELDS).filter(field => PROFILE_FIELDS[field].test(message));
 }
 
+function plainCode(written) {
+    const code = written.replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z]{3}-*\d{2}-*\d{4}$/.test(code) ? code.replace(/-/g, '') : code;
+}
+
 function courseSearch(message) {
     const code = message.match(COURSE_CODE)?.[1];
-    if (code) return { code: code.replace(/ /g, '').toUpperCase() };
+    if (code) return { code: plainCode(code) };
     const quoted = hasNamedCourse(message) ? message.match(/["“]([^"”]{2,120})["”]/)?.[1] : null;
     const name = quoted || message.match(/(?:ชื่อวิชา\s*[:：]?\s*|(?:ค้นหา|หาข้อมูล|ข้อมูล|รายละเอียด)\s*(?:ราย)?วิชา\s*|(?:course name\s*[:：]|(?:find|look up|search for) (?:the )?course)\s+)([^\n?？]{2,120})/i)?.[1]
         || message.match(/(?:^|\s)(?:วิชา|the course\s+)([^\n?？]{2,120}?)(?=\s*(?:เปิดสอน|เปิดไหม|(?:is )?offered\b|เรียนเกี่ยวกับ|เกี่ยวกับอะไร|สอนอะไร|คืออะไร))/i)?.[1];
@@ -113,7 +119,7 @@ function requestedSection(message) {
 function requestedCourses(message) {
     const found = [...message.matchAll(new RegExp(COURSE_CODE.source, 'g'))];
     const courses = found.map((match, index) => ({
-        code: match[1].replace(/ /g, '').toUpperCase(),
+        code: plainCode(match[1]),
         section: requestedSection(found.length === 1 ? message : message.slice(match.index + match[0].length, found[index + 1]?.index))
     }));
     return courses.filter((course, index) => courses.findIndex(item => item.code === course.code) === index);

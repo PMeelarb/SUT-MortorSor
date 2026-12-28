@@ -752,7 +752,7 @@ function createAIAdvisor({ repository, complete }) {
             }
             if (route.intent === 'greeting' || ['greeting', 'general'].includes(result.intent)) {
                 if (!result.reply.trim()) throw new AdvisorError('MODEL_OUTPUT_INVALID', 'ระบบ AI ยังตอบข้อความนี้ไม่ได้ กรุณาลองเรียบเรียงคำถามใหม่', 502);
-                if (conversational && /\b(?:EXP_[A-Z_]+|[A-Z]{2,8}[- ]?\d{3,8})\b|\[oracle-[\w-]+\]|\d\s*(?:หน่วยกิต|credits?)|(?:กลุ่ม|section)\s*[A-Z0-9]+.{0,25}\d{1,2}:\d{2}|\b(?:SELECT|INSERT INTO|DELETE FROM)\s+\S+.{0,50}\bFROM\b/i.test(result.reply)) {
+                if (conversational && /\b(?:EXP_[A-Z_]+|[A-Z]{2,8}[- ]?\d{3,8}|[A-Z]{3}[- ]?\d{2}[- ]\d{4})\b|\[oracle-[\w-]+\]|\d\s*(?:หน่วยกิต|credits?)|(?:กลุ่ม|section)\s*[A-Z0-9]+.{0,25}\d{1,2}:\d{2}|\b(?:SELECT|INSERT INTO|DELETE FROM)\s+\S+.{0,50}\bFROM\b/i.test(result.reply)) {
                     return answer('context_required', english ? 'If you want me to check a course, send its name or code.' : 'ถ้าต้องการเช็กข้อมูลรายวิชา บอกชื่อหรือรหัสวิชาที่สนใจได้ครับ');
                 }
                 return answer('conversation', result.reply.trim());

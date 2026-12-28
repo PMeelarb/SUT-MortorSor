@@ -1419,3 +1419,26 @@ test('seat questions say there is no seat data and still show the section', asyn
     }
     assert.doesNotMatch((await ask('วิชา TEST1001 มีกี่หน่วยกิต')).reply, /ที่นั่ง/);
 });
+
+test('course codes are read the way the page shows them, with a space inside the digits', () => {
+    const { routeMessage } = require('../src/services/advisorIntent');
+    const read = message => routeMessage(message, []);
+    for (const written of ['DGT01 0310', 'dgt01 0310', 'DGT 01 0310', 'DGT01  0310', 'DGT01-0310', 'DGT-010310', 'DGT 010310', 'DGT010310']) {
+        const route = read(`วิชา ${written} มีกี่หน่วยกิต`);
+        assert.equal(route.intent, 'course_information', written);
+        assert.deepEqual(route.search, { code: 'DGT010310' }, written);
+    }
+    assert.deepEqual(read('วิชาDGT01 0310กี่หน่วยกิต').search, { code: 'DGT010310' });
+    assert.deepEqual(read('เพิ่มวิชา DGT00 0110 กลุ่ม 10 กับ DGT01 0130 กลุ่ม 1 ลงตาราง ปี 1 เทอม 1 ปีการศึกษา 2569').requested,
+        [{ code: 'DGT000110', section: '10' }, { code: 'DGT010130', section: '1' }]);
+    // A section and a year next to each other are not a course code.
+    assert.deepEqual(read('วิชา 103109 sec 01 2569').search, { code: '103109' });
+    assert.deepEqual(read('วิชา 103109 sec 01 2569').requested.map(item => item.code), ['103109']);
+    assert.equal(read('ปี 1 เทอม 1 ปีการศึกษา 2569 ต้องเรียนอะไร').search, null);
+});
+
+test('a general model reply that names a spaced course code is not shown', async () => {
+    const reply = await setup({ content: '{"intent":"general","reply":"ลงวิชา DGT01 0310 ได้เลย"}' }).advisor
+        .chat({ message: 'ขอคำแนะนำหน่อย', presentation: 'conversation' });
+    assert.doesNotMatch(reply.reply, /DGT01/);
+});
