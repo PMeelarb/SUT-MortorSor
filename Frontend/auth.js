@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 programChoices = result.programs && typeof result.programs === 'object' ? result.programs : {};
                 
                 if (Array.isArray(universityData)) {
-                    facultySelect.innerHTML = '<option value="" disabled selected>⚠️ กรุณารีสตาร์ทเซิร์ฟเวอร์ Backend ครับ!</option>';
+                    facultySelect.innerHTML = '<option value="" disabled selected>❌ โหลดรายชื่อสำนักวิชาไม่สำเร็จ กรุณาลองใหม่</option>';
                     return;
                 }
 
@@ -137,7 +137,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         } catch (error) {
             console.error("Error loading programs:", error);
-            facultySelect.innerHTML = '<option value="" disabled selected>❌ โหลดข้อมูลล้มเหลว โปรดตรวจสอบ Backend</option>';
+            facultySelect.innerHTML = '<option value="" disabled selected>❌ โหลดรายชื่อสำนักวิชาไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ</option>';
         }
     }
 });
@@ -172,7 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password: password.value });
                 if (error || !data?.session) {
                     window.showAppNotice(error?.code === 'email_not_confirmed'
-                        ? 'กรุณายืนยันอีเมลจากข้อความที่ Supabase ส่งให้ก่อนเข้าสู่ระบบครับ'
+                        ? 'กรุณายืนยันอีเมลจากข้อความที่ระบบส่งให้ก่อนเข้าสู่ระบบครับ'
                         : 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจอีเมลและรหัสผ่านแล้วลองใหม่ครับ');
                     return;
                 }
@@ -242,7 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 } else {
                     if (!authData?.user?.id) throw new Error('Missing Auth user');
-                    notice = 'สร้างบัญชีแล้ว โปรเจกต์ Supabase นี้กำหนดให้ยืนยันอีเมล เมื่อยืนยันแล้วเข้าสู่ระบบได้เลยครับ';
+                    notice = 'สร้างบัญชีแล้ว กรุณาเปิดอีเมลเพื่อยืนยันบัญชี เมื่อยืนยันแล้วเข้าสู่ระบบได้เลยครับ';
                 }
             } catch {
                 window.showAppNotice('ติดต่อระบบสมัครสมาชิกไม่สำเร็จ กรุณาลองใหม่ครับ');

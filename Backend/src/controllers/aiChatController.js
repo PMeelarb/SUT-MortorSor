@@ -16,7 +16,7 @@ function sendAdvisorError(res, error) {
         if (error.code === 'SCHEMA_UNVERIFIED') {
             console.warn('[ai-advisor] SCHEMA_UNVERIFIED', error.message);
             return res.status(503).json({
-                metadata: academicMetadata(academicSourceMetadata()), status: 'error', code: error.code, error: 'ตอนนี้ยังยืนยันข้อมูลการเรียนจากแหล่งข้อมูลของมหาวิทยาลัยไม่ได้ กรุณาลองใหม่ภายหลัง'
+                metadata: academicMetadata(academicSourceMetadata()), status: 'error', code: error.code, error: 'ตอนนี้ยังยืนยันข้อมูลการเรียนไม่ได้ กรุณาลองใหม่ภายหลัง'
             });
         }
         const metadata = error.code === 'SOURCE_UNAVAILABLE'

@@ -79,7 +79,7 @@ async function saveProfile() {
 
         if (error) throw error;
         if (verifiedStudentSession?.studentId !== studentId) return;
-        if (data?.student_id !== studentId) throw new Error('ฐานข้อมูลไม่ได้ยืนยันการบันทึกโปรไฟล์');
+        if (data?.student_id !== studentId) throw new Error('ระบบยังไม่ยืนยันการบันทึกโปรไฟล์ กรุณาลองใหม่');
         if (!viewedFriendProfileId && verifiedStudentSession?.selfService && verifiedStudentSession.studentId === studentId) {
             await fetchStudentProfileOnLogin();
         }

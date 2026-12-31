@@ -111,7 +111,7 @@ async function connectAcademic(database) {
         return await database.oracledb.getConnection();
     } catch (error) {
         logConnectFailure('oracle', error);
-        throw new AdvisorError('SOURCE_UNAVAILABLE', 'เชื่อมต่อแหล่งข้อมูลการเรียนไม่ได้ กรุณาลองใหม่', 503);
+        throw new AdvisorError('SOURCE_UNAVAILABLE', 'โหลดข้อมูลการเรียนไม่ได้ กรุณาลองใหม่', 503);
     }
 }
 

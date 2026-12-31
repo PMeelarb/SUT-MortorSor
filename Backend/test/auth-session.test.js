@@ -129,7 +129,7 @@ for (const scenario of ['session issued', 'email confirmation required', 'obfusc
         } else {
             assert.deepEqual(navigation, []);
             assert.equal(notice.icon, 'info');
-            assert.match(notice.text, scenario === 'obfuscated existing account' ? /บัญชีเดิม/ : /โปรเจกต์ Supabase/);
+            assert.match(notice.text, scenario === 'obfuscated existing account' ? /บัญชีเดิม/ : /เปิดอีเมลเพื่อยืนยันบัญชี/);
         }
     });
 }
@@ -173,7 +173,7 @@ test('missing profile RPC shows registration fields read-only until a stored pro
     assert.equal(storage.get('sut_student_id'), selfServiceKey);
     assert.deepEqual(navigation, []);
     assert.equal(elements.get('profile-load-notice').hidden, false);
-    assert.match(elements.get('profile-load-message').textContent, /แสดงข้อมูลที่ลงทะเบียนไว้.*PGRST202/);
+    assert.match(elements.get('profile-load-message').textContent, /^แสดงข้อมูลที่ลงทะเบียนไว้.*ยังไม่พร้อมใช้งาน$/);
     assert.equal(elements.get('display-student-id').textContent, studentId);
     assert.equal(elements.get('display-profile-name').textContent, 'Registered Student');
     assert.equal(elements.get('profile-fullname').value, 'Registered Student');
@@ -187,7 +187,7 @@ test('missing profile RPC shows registration fields read-only until a stored pro
     provisionResult = { data: studentId };
     await sandbox.fetchStudentProfileOnLogin();
     assert.equal(queries.length, 2);
-    assert.match(elements.get('profile-load-message').textContent, /PROFILE_KEY_MISMATCH/);
+    assert.match(elements.get('profile-load-message').textContent, /เตรียมโปรไฟล์ไม่สำเร็จ/);
     assert.equal(sandbox.aiAcademicProfile.major, '');
 
     provisionResult = { data: selfServiceKey };
@@ -221,7 +221,7 @@ for (const scenario of [
         load('js/profile-session.js', 'js/initialization.js');
         await sandbox.checkUserSession();
         await sandbox.fetchStudentProfileOnLogin();
-        assert.equal(elements.get('profile-load-message').textContent, `Supabase เตรียมโปรไฟล์ไม่สำเร็จ (${scenario.code})`);
+        assert.equal(elements.get('profile-load-message').textContent, 'เตรียมโปรไฟล์ไม่สำเร็จ กรุณารีเฟรชหน้าเว็บแล้วลองใหม่ครับ');
         assert.equal(elements.get('profile-fullname').value, '');
         assert.equal(elements.get('save-profile-btn').disabled, true);
     });
@@ -248,7 +248,7 @@ test('an existing account profile loads without calling provisioning and read er
 
     result = { error: { code: '42501' } };
     await sandbox.fetchStudentProfileOnLogin();
-    assert.equal(elements.get('profile-load-message').textContent, 'Supabase อ่านโปรไฟล์ไม่สำเร็จ (42501)');
+    assert.equal(elements.get('profile-load-message').textContent, 'อ่านโปรไฟล์ไม่สำเร็จ กรุณารีเฟรชหน้าเว็บแล้วลองใหม่ครับ');
     assert.equal(sandbox.aiAcademicProfile.major, '');
     assert.equal(provisioned, false);
     assert.deepEqual(navigation, []);

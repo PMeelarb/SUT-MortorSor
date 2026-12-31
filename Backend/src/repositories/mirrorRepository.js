@@ -36,15 +36,14 @@ const rawMeetingExists = alias => `EXISTS (SELECT 1 FROM academic.published_meet
 // Oracle IDs are text in the mirror; Oracle returned NUMBER for these columns.
 const sourceNumber = value => (typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value);
 
-const label = text => `Supabase mirror ของ Oracle ${text}`;
-// IDs stay the same as the Oracle repository: the frontend keys features on them.
-const catalogSource = { id: 'oracle-catalog', label: label('EXP_COURSE') };
-const planSource = { id: 'oracle-plan', label: label('EXP_PROGRAM / EXP_STUDYPLAN / EXP_COURSE') };
-const structureSource = { id: 'oracle-structure', label: label('EXP_PROGRAMSTRUCTURE / EXP_COURSEINPROGRAM') };
+// Labels reach the browser, so they never name a system or table. IDs stay the same as the Oracle repository: the frontend keys features on them.
+const catalogSource = { id: 'oracle-catalog', label: 'รายวิชา' };
+const planSource = { id: 'oracle-plan', label: 'แผนการเรียน' };
+const structureSource = { id: 'oracle-structure', label: 'โครงสร้างหลักสูตร' };
 const offeringSource = (offerings = []) => {
     const sources = [...new Set(offerings.filter(group => group.reference)
         .map(group => `${group.sourceAcademicYear}/${group.sourceSemester}`))];
-    return { id: 'oracle-offerings', label: label('EXP_CLASS / EXP_CLASSTIMETABLE')
+    return { id: 'oracle-offerings', label: 'กลุ่มและเวลาเรียน'
         + (sources.length ? ` (เวลาอ้างอิงจาก ${sources.join(', ')})` : '') };
 };
 
@@ -66,14 +65,14 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
             client = await pool.connect();
         } catch (error) {
             logConnectFailure('academic-mirror', error);
-            throw new AdvisorError('SOURCE_UNAVAILABLE', 'เชื่อมต่อแหล่งข้อมูลการเรียนไม่ได้ กรุณาลองใหม่', 503);
+            throw new AdvisorError('SOURCE_UNAVAILABLE', 'โหลดข้อมูลการเรียนไม่ได้ กรุณาลองใหม่', 503);
         }
         let failed = false;
         try {
             await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
             const snapshot = await client.query('SELECT published_at FROM academic.published_snapshot');
             if (snapshot.rows.length !== 1) {
-                throw new AdvisorError('SOURCE_UNAVAILABLE', 'ยังไม่มีสำเนาข้อมูลการเรียนที่เผยแพร่บน Supabase หรือพบมากกว่าหนึ่งชุด', 503);
+                throw new AdvisorError('SOURCE_UNAVAILABLE', 'ข้อมูลการเรียนยังไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง', 503);
             }
             const source = Object.freeze({ ...MIRROR_SOURCE, lastSyncedAt: new Date(snapshot.rows[0].published_at).toISOString() });
             lastSource = source;
@@ -255,7 +254,7 @@ function createMirrorRepository(pool, { levelIds = classLevelIds() } = {}) {
             const unresolvedPlanRows = Number(planRows[0]?.UNRESOLVED_PLAN_ROWS ?? 0);
             const plan = planRows.map(courseFromRow).filter(course => course.courseCode);
             if (new Set(plan.map(course => course.courseCode)).size !== plan.length) {
-                throw new AdvisorError('DATA_AMBIGUOUS', 'พบข้อมูลรายวิชารหัสเดียวกันหลายรายการในแผน กรุณาตรวจรุ่นรายวิชาใน Oracle');
+                throw new AdvisorError('DATA_AMBIGUOUS', 'พบข้อมูลรายวิชารหัสเดียวกันหลายรายการในแผน กรุณาแจ้งผู้ดูแลระบบ');
             }
             const scope = {
                 filter: `EXISTS (SELECT 1 FROM academic.published_study_plans sp

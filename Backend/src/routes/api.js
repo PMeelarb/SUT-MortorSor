@@ -4,7 +4,7 @@ const courseController = require('../controllers/courseController');
 
 // Route สำหรับทดสอบระบบ
 router.get('/test', (req, res) => {
-    res.json({ message: "Backend พร้อมทำงานแล้ว! 🚀" });
+    res.json({ message: "ระบบพร้อมทำงานแล้ว" });
 });
 
 // Route สำหรับดึงข้อมูลรายวิชา (ส่งไปหา Controller)

@@ -119,7 +119,7 @@ function initReviewSystem() {
             const { data: reviews, error } = await supabaseClient.from('course_reviews')
                 .select('course_code, rating, review_text, created_at').eq('student_id', myId)
                 .order('created_at', { ascending: false });
-            if (error) throw new Error('โหลดรีวิวของคุณไม่สำเร็จ: ' + error.message);
+            if (error) throw new Error(window.plainErrorText('โหลดรีวิวของคุณไม่สำเร็จ: ' + error.message));
             const { rows } = await getMasterCourseCatalog();
             if (!showingMyReviews || myId !== localStorage.getItem('sut_student_id')) return;
             if (!reviews || reviews.length === 0) return showCourseSearchStatus('คุณยังไม่ได้รีวิวรายวิชาไหนเลยครับ');

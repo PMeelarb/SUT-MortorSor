@@ -64,7 +64,7 @@ const aiAdvisor = createAIAdvisor({
             return response.choices[0]?.message?.content;
         } catch (error) {
             console.error('[ai-advisor] AI_UNAVAILABLE', Number.isInteger(error?.status) ? error.status : 'connection/configuration');
-            throw new AdvisorError('AI_UNAVAILABLE', 'ติดต่อ Groq ไม่สำเร็จ กรุณาลองใหม่ภายหลัง', 502);
+            throw new AdvisorError('AI_UNAVAILABLE', 'ระบบ AI ยังไม่พร้อมตอบ กรุณาลองใหม่ภายหลัง', 502);
         }
     }
 });

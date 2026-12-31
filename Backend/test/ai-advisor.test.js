@@ -10,6 +10,8 @@ const { context, offering, evidence, mockDatabase } = require('./fixtures/academ
 const copy = value => structuredClone(value);
 const selection = { answerType: 'both', courseCodes: ['TEST1001'], classIds: ['fixture-class-1'] };
 
+const SYSTEM_NAMES = /oracle|supabase|mirror|EXP_[A-Z]|groq|sync|ซิงก์|ฐานข้อมูล|แหล่งข้อมูล|2026-11-21/i;
+
 test('Academic statuses distinguish empty, incomplete, unavailable and unsynced data', () => {
     const { academicMetadata, offeringMetadata, ORACLE_SOURCE } = require('../src/services/academicData');
     const status = require('../../Frontend/js/academic-status');
@@ -21,13 +23,16 @@ test('Academic statuses distinguish empty, incomplete, unavailable and unsynced 
 
     const missingSnapshot = offeringMetadata({ sourceSystem: 'SUPABASE' }, context, { synced: false });
     assert.equal(missingSnapshot.dataStatus, 'NOT_SYNCED');
-    assert.match(status.message(missingSnapshot), /ยังไม่ได้ซิงก์/);
+    assert.match(status.message(missingSnapshot), /ระบบยังไม่มีข้อมูล/);
     assert.equal(academicMetadata().dataStatus, 'UNKNOWN');
     assert.equal(missingSnapshot.originalSource, 'UNKNOWN');
-    assert.doesNotMatch(status.details(missingSnapshot).join(' '), /Oracle/);
-    const synced = academicMetadata({ sourceSystem: 'SUPABASE', originalSource: 'ORACLE',
-        lastSyncedAt: '2026-11-21T00:00:00Z' }, context, { current: true, synced: true });
-    assert.match(status.details(synced).join(' '), /Supabase Academic Mirror.*สำเนาข้อมูลจาก Oracle.*2026-11-21/);
+    // No status text names a system, a table or a sync time.
+    for (const dataStatus of ['VERIFIED_CURRENT', 'HISTORICAL_REFERENCE', 'COURSE_ONLY', 'NOT_FOUND', 'NOT_SYNCED', 'SOURCE_UNAVAILABLE', 'UNKNOWN']) {
+        const metadata = { ...missingSnapshot, dataStatus, originalSource: 'ORACLE', lastSyncedAt: '2026-11-21T00:00:00Z', sourceAcademicYear: 2568, sourceSemester: 1 };
+        for (const scope of ['offerings', 'catalog', 'plan', 'structure']) for (const english of [false, true]) {
+            assert.doesNotMatch(status.message(metadata, { scope, english }) + status.label(metadata), SYSTEM_NAMES);
+        }
+    }
 });
 
 test('V6 keeps a plan across term changes and checks verified sections against conversational restrictions', async () => {
@@ -306,6 +311,20 @@ test('legacy profile lookup verifies the token and requires a trusted link', asy
     assert.equal((await read('Bearer fixture-token')).status, 'database_unavailable');
 });
 
+test('the study year in AI chat goes up in June, not on 1 January', async () => {
+    const levelOn = async date => {
+        const read = createAdvisorProfileReader({
+            url: 'https://fixture.supabase.co', publicKey: 'sb_publishable_fixture', now: () => new Date(date),
+            fetcher: async url => ({ status: 200, ok: true, json: async () => url.pathname === '/auth/v1/user'
+                ? { id: 'auth-user-fixture', app_metadata: { student_id: 'B6812345' } } : [{ first_name: 'Fixture' }] })
+        });
+        return (await read('Bearer fixture-token')).profile.yearLevel;
+    };
+    // The last two instants are one minute apart around midnight on 1 June in Bangkok.
+    assert.deepEqual([await levelOn('2025-05-20T00:00Z'), await levelOn('2026-12-31T05:00Z'), await levelOn('2027-01-01T05:00Z'),
+        await levelOn('2027-05-31T16:59Z'), await levelOn('2027-05-31T17:00Z')], [1, 2, 2, 2, 3]);
+});
+
 test('self-service profile lookup uses the verified Auth UID as its only account key', async () => {
     const requests = [];
     const user = {
@@ -532,7 +551,7 @@ test('general conversation works without Supabase and sends no profile turns or 
     assert.equal(result.outcome, 'conversation');
     assert.doesNotMatch(JSON.stringify(calls.messages), /B6712345|fixture-access-token|Fixture Surname/);
     for (const [status, expected] of [
-        ['configuration_error', /ตั้งค่า/], ['profile_not_found', /ยังไม่พบโปรไฟล์/],
+        ['configuration_error', /ยังอ่านโปรไฟล์ไม่ได้/], ['profile_not_found', /ยังไม่พบโปรไฟล์/],
         ['database_unavailable', /อ่านโปรไฟล์.*ไม่สำเร็จ/]
     ]) {
         const failure = await advisor.chat({ message: 'ช่วยแนะนำวิชาสาขาปี 1 เทอม 1' }, { status });
@@ -590,7 +609,7 @@ test('follow-up keeps the plan scope, requests the academic year and filters ver
     assert.match(clarification.reply, /ปีการศึกษา/);
     assert.doesNotMatch(clarification.reply, /(?:กรุณาระบุ|ขอทราบ).*ปีหลักสูตร/);
     const result = await advisor.chat({ message: 'ปีการศึกษา 2569', context: clarification.context, history: [first, second] });
-    assert.match(result.reply, /วันจันทร์.*oracle-offerings/);
+    assert.match(result.reply, /วันจันทร์/);
     assert.match(result.reply, /TEST1001.+กลุ่ม A/);
     assert.match(result.reply, /TEST1002 — พบรายวิชา แต่ยังไม่พบเวลาเรียนที่ตรวจสอบได้/);
     assert.deepEqual(calls.read.map(item => item.academicYear), [null, 2569]);
@@ -766,7 +785,7 @@ test('AVSREG keeps offering lookup available when the weekday dictionary fails v
     assert.equal(result.offerings[0].section, 'A');
     assert.equal(result.offerings[0].meetings[0].day, null);
     assert.equal(result.offerings[0].actionable, false);
-    assert.match(result.warnings.join(' '), /รหัสวัน/);
+    assert.match(result.warnings.join(' '), /ยังยืนยันวันเรียนได้ไม่ครบ/);
 });
 
 test('partial and all-unresolved study plans remain distinct from an empty plan', async () => {
@@ -944,7 +963,7 @@ test('advisor reply warns that offerings are a reference schedule and explains m
         alternativeTerms: { TEST1002: { academicYear: 2568, semester: 3 } } } });
     const result = await advisor.chat({ message: 'ปี 3 เทอม 2 มีกลุ่มเรียนอะไรเปิดบ้าง', context });
     assert.equal(result.outcome, 'grounded');
-    assert.match(result.reply, /ยังไม่พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2 จากฐานข้อมูลที่ระบบตรวจสอบ/);
+    assert.match(result.reply, /ยังไม่พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2/);
     assert.match(result.reply, /เพื่อทดลองจัดตารางเท่านั้น/);
     assert.match(result.reply, /TEST1001 .*กลุ่ม A .*เวลาอ้างอิงจากปี 2568 เทอม 2 \(จำลอง\)/);
     assert.match(result.reply, /TEST1002 — พบรายวิชา แต่ยังไม่พบเวลาเรียนที่ตรวจสอบได้ มีเวลาเรียนล่าสุดที่ตรวจสอบได้ในปี 2568 เทอม 3 หากต้องการใช้ ให้เลือกเป็นแหล่งเวลาเอง/);
@@ -1215,7 +1234,7 @@ test('"what is this course about" says Oracle has no description, never guesses,
     assert.deepEqual([options.config.includeOfferings, options.config.strictOfferings], [true, false]);
     assert.equal(options.input.major, context.major);
     assert.match(result.reply, /IST201510 ชุมชนเสมือนจริง \(VIRTUAL COMMUNITY\) — 2 หน่วยกิต/);
-    assert.match(result.reply, /ยังไม่มีคำอธิบายรายวิชา .*ผมจะไม่เดาเนื้อหาจากชื่อวิชา/);
+    assert.match(result.reply, /ยังไม่มีคำอธิบายรายวิชานี้ .*ผมจะไม่เดาเนื้อหาจากชื่อวิชา/);
     assert.match(result.reply, /หมวดในหลักสูตรของคุณ: หมวดวิชาศึกษาทั่วไป › กลุ่มวิชาศึกษาทั่วไปแบบเลือก/);
     assert.match(result.reply, /ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลัง ปีการศึกษา 2568 ภาคเรียนที่ 2/);
     assert.match(result.reply, /กลุ่ม 1 — พฤหัสบดี 08:00–10:00 \(เวลาอ้างอิงปี 2568 เทอม 2\)/);
@@ -1266,7 +1285,7 @@ test('category header has no stray space, ranks multi-section courses first and 
     // FREE013 (3 credits, 3 sections) leads; FREE002 (2 credits) still ranks above any 1-credit course.
     assert.match(first.reply, /ที่มีกลุ่มเรียนในปีการศึกษา 2569 ภาคเรียนที่ 1 มีดังนี้ครับ/);
     assert.match(first.reply, /เรียงจาก: เปิดสอนจริงก่อน → กลุ่มที่เรียนเฉพาะวันที่ขอ → วิชา 2 หน่วยกิตขึ้นไป → วิชาที่เปิดหลายกลุ่ม/);
-    assert.match(first.reply, /\[oracle-offerings\]\n• FREE013/);
+    assert.match(first.reply, /\n• FREE013/);
     assert.match(first.reply, /แสดงวิชาที่ 1–10 จากทั้งหมด 13 วิชา พิมพ์ "ขอดูเพิ่ม" เพื่อดูวิชาถัดไป/);
     assert.match(first.reply, /กรองเพิ่มได้ เช่น "ช่วงบ่าย"/);
     const history = [{ role: 'user', content: 'ช่วยแนะนำวิชาเสรีที่เปิดเทอม 1 ให้หน่อยครับ' }, { role: 'assistant', content: first.reply }];

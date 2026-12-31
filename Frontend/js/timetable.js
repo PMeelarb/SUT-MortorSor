@@ -72,7 +72,10 @@ function drawTimetableGrid(activeCourses = []) {
                     </button>`;
                 grid.insertAdjacentHTML('beforeend', courseHTML);
                 grid.lastElementChild.addEventListener('click', () => {
-                    window.confirmRemoveCourse(course.id, window.formatCourseCodeDisplay(course.code));
+                    // วิชาที่เรียนหลายวันมีหลายแถว ลบทั้งวิชาเหมือนปุ่มลบในรายการ
+                    const courseKey = row => row.code.split(' (G.')[0];
+                    const ids = activeCourses.filter(row => courseKey(row) === courseKey(course)).map(row => row.id);
+                    window.confirmRemoveCourse(ids.join(','), window.formatCourseCodeDisplay(course.code));
                 });
             }
         });

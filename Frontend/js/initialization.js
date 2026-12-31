@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     if (!await window.studentSessionReady) return;
 
+    openProfileYearTab();
     loadSchedule();
     document.body.inert = false;
 
@@ -30,6 +31,32 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.setupCustomCourseAutocomplete();
     }
 });
+
+// ชั้นปีเพิ่มเมื่อขึ้นปีการศึกษาใหม่ ไม่ใช่วันที่ 1 มกราคม: เทอม 3 จบกลางเดือนพฤษภาคม เทอม 1 เริ่มปลายเดือนมิถุนายน
+// ต้องตรงกับ ACADEMIC_YEAR_FIRST_MONTH ใน Backend/src/services/advisorProfile.js
+const ACADEMIC_YEAR_FIRST_MONTH = 6;
+function studentYearLevel(admitYear, now = new Date()) {
+    const today = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'numeric', timeZone: 'Asia/Bangkok' }).formatToParts(now);
+    const part = type => Number(today.find(item => item.type === type).value);
+    const academicYear = part('year') + 543 - (part('month') < ACADEMIC_YEAR_FIRST_MONTH ? 1 : 0);
+    return Math.max(1, academicYear - admitYear + 1);
+}
+
+// เปิดหน้าวางแผนที่ชั้นปีของผู้ใช้ ปี 5 ขึ้นไปเพิ่มแท็บให้ก่อน เกินปี 8 ถือว่าข้อมูลไม่น่าเชื่อถือ จึงไม่เปลี่ยน
+function openProfileYearTab() {
+    const level = Number(document.getElementById('profile-year-level')?.value);
+    if (!Number.isInteger(level) || level < 1 || level > 8) return;
+    const tabs = () => [...document.querySelectorAll('.year-tab')];
+    while (tabs().length && tabs().length < level && typeof window.addNewYearTab === 'function') {
+        const before = tabs().length;
+        window.addNewYearTab();
+        if (tabs().length === before) return;
+    }
+    const target = tabs().find(tab => Number(tab.textContent.match(/\d+/)?.[0]) === level);
+    if (!target) return;
+    tabs().forEach(tab => tab.classList.toggle('active', tab === target));
+    window.currentYearLevel = level;
+}
 
 let loadedStudentProfileId = null;
 let viewedFriendProfileId = null;
@@ -56,7 +83,7 @@ async function loadStudentProfileForSession() {
     const saveButton = document.getElementById('save-profile-btn');
     if (saveButton) saveButton.disabled = true;
     if (!loggedInStudentId) return;
-    setStudentProfileNotice('กำลังโหลดโปรไฟล์จาก Supabase…');
+    setStudentProfileNotice('กำลังโหลดโปรไฟล์…');
 
     const reported = identity.reportedStudentId ?? loggedInStudentId;
     const displayId = reported || 'บัญชีส่วนตัว';
@@ -69,9 +96,8 @@ async function loadStudentProfileForSession() {
     const yearInput = document.getElementById('profile-year-level');
     if (yearMatch) {
         const admitYear = 2500 + Number(yearMatch[1]);
-        const currentYear = new Date().getFullYear() + 543;
-        currentYearLevel = Math.max(1, currentYear - admitYear + 1);
-        if (yearInput) yearInput.value = String(currentYearLevel);
+        // currentYearLevel คือแท็บชั้นปีที่เปิดอยู่ ไม่เปลี่ยนตรงนี้ เพราะโปรไฟล์โหลดซ้ำได้ระหว่างใช้งาน
+        if (yearInput) yearInput.value = String(studentYearLevel(admitYear));
     }
 
     // โหลดภาพพื้นหลังและรูปโปรไฟล์ที่เคยบันทึกไว้ขึ้นมาแสดงทันที
@@ -148,7 +174,7 @@ async function loadStudentProfileForSession() {
             }
         }
         if (registrationOnly) {
-            setStudentProfileNotice('แสดงข้อมูลที่ลงทะเบียนไว้ การแก้ไขโปรไฟล์ยังไม่พร้อมใช้งาน (PGRST202)');
+            setStudentProfileNotice('แสดงข้อมูลที่ลงทะเบียนไว้ การแก้ไขโปรไฟล์ยังไม่พร้อมใช้งาน');
             return;
         }
         loadedStudentProfileId = loggedInStudentId;
@@ -158,6 +184,7 @@ async function loadStudentProfileForSession() {
         if (verifiedStudentSession !== identity || viewedFriendProfileId) return;
         const code = typeof error?.code === 'string' && /^(?:[A-Z0-9]{5}|PGRST\d{3}|PROFILE_(?:NOT_FOUND|KEY_MISMATCH))$/.test(error.code)
             ? error.code : 'PROFILE_UNAVAILABLE';
-        setStudentProfileNotice(`Supabase ${stage}ไม่สำเร็จ (${code})`);
+        console.warn('Profile load failed:', stage, code);
+        setStudentProfileNotice(`${stage}ไม่สำเร็จ กรุณารีเฟรชหน้าเว็บแล้วลองใหม่ครับ`);
     }
 }

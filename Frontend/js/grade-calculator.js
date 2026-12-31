@@ -130,7 +130,6 @@ document.addEventListener('DOMContentLoaded', () => {
         entryRows.replaceChildren(...rows.map(entry => {
             const row = make('tr');
             row.setAttribute('role', 'row');
-            const source = make('small', `Oracle · ${entry.source.table} · ID ${entry.courseId}`);
             const remove = make('button', 'ลบ');
             remove.type = 'button';
             remove.setAttribute('aria-label', `ลบ ${formatCode(entry.courseCode)}`);
@@ -141,7 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 get('query').focus();
             });
             row.append(
-                labeledCell('', [make('strong', formatCode(entry.courseCode)), make('div', entry.courseName), source]),
+                labeledCell('', [make('strong', formatCode(entry.courseCode)), make('div', entry.courseName)]),
                 labeledCell('หน่วยกิต', creditsControl(entry)),
                 labeledCell('เกรดคาดการณ์', [gradeSelect(entry)]),
                 labeledCell('', [remove])
@@ -197,7 +196,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (request !== searchVersion) return;
             if (catalog.metadata && catalog.metadata.dataStatus !== 'COURSE_ONLY') {
                 message('course-status', AcademicStatus.message(catalog.metadata, { scope: 'catalog' }));
-                get('course-status').append(AcademicStatus.disclosure(catalog.metadata));
                 return;
             }
             if (catalog.source?.provider !== 'oracle' || catalog.source?.table !== 'EXP_COURSE') {
@@ -235,7 +233,6 @@ document.addEventListener('DOMContentLoaded', () => {
             message('course-status', !matching.length ? AcademicStatus.catalogMiss(catalog.metadata || { dataStatus: 'COURSE_ONLY' })
                 : matching.length > courses.length ? `แสดง ${courses.length} จาก ${matching.length} รายวิชา กรุณาระบุคำค้นให้ชัดขึ้น`
                     : `พบ ${courses.length} รายวิชา`);
-            if (catalog.metadata) get('course-status').append(AcademicStatus.disclosure(catalog.metadata));
         } catch (error) {
             if (request === searchVersion) message('course-status', error.message || 'โหลดแค็ตตาล็อกไม่สำเร็จ กรุณาลองใหม่', true);
         }
@@ -275,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const url = new URL(`${window.aiChatConfig.apiBaseUrl.replace(/\/$/, '')}/api/grades`);
             const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
             if ((!local && url.protocol !== 'https:') || url.username || url.password) {
-                throw new Error('ระบบเกรดต้องใช้ HTTPS สำหรับ Backend ที่อยู่นอกเครื่อง');
+                throw new Error('เชื่อมต่อระบบเกรดอย่างปลอดภัยไม่ได้ กรุณาลองใหม่ภายหลัง');
             }
             const response = await fetch(url.href, {
                 method: save ? 'PUT' : 'GET',

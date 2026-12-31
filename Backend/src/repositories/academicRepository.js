@@ -287,14 +287,15 @@ function categoryOf(conditionId, headings) {
     return 'major';
 }
 
-const catalogSource = { id: 'oracle-catalog', label: 'Oracle EXP_COURSE' };
-const planSource = { id: 'oracle-plan', label: 'Oracle EXP_PROGRAM / EXP_STUDYPLAN / EXP_COURSE' };
-const structureSource = { id: 'oracle-structure', label: 'Oracle EXP_PROGRAMSTRUCTURE / EXP_COURSEINPROGRAM' };
+// Labels reach the browser, so they never name a system or table.
+const catalogSource = { id: 'oracle-catalog', label: 'รายวิชา' };
+const planSource = { id: 'oracle-plan', label: 'แผนการเรียน' };
+const structureSource = { id: 'oracle-structure', label: 'โครงสร้างหลักสูตร' };
 const offeringSource = (schema, offerings = []) => {
     const sources = [...new Set(offerings.filter(group => group.reference)
         .map(group => `${group.sourceAcademicYear}/${group.sourceSemester}`))];
     return { id: 'oracle-offerings', label: (schema.timetable
-        ? 'Oracle EXP_CLASS / EXP_CLASSTIMETABLE และ metadata ตารางอ้างอิง' : 'Oracle EXP_CLASS')
+        ? 'กลุ่มและเวลาเรียน' : 'กลุ่มเรียน')
         + (sources.length ? ` (เวลาอ้างอิงจาก ${sources.join(', ')})` : '') };
 };
 
@@ -339,7 +340,7 @@ function createAcademicRepository(database, { levelIds = classLevelIds() } = {})
             const unresolvedPlanRows = planResult.rows[0]?.UNRESOLVED_PLAN_ROWS ?? 0;
             const plan = planResult.rows.map(courseFromRow).filter(course => course.courseCode);
             if (new Set(plan.map(course => course.courseCode)).size !== plan.length) {
-                throw new AdvisorError('DATA_AMBIGUOUS', 'พบข้อมูลรายวิชารหัสเดียวกันหลายรายการในแผน กรุณาตรวจรุ่นรายวิชาใน Oracle');
+                throw new AdvisorError('DATA_AMBIGUOUS', 'พบข้อมูลรายวิชารหัสเดียวกันหลายรายการในแผน กรุณาแจ้งผู้ดูแลระบบ');
             }
             const scope = {
                 filter: `EXISTS (

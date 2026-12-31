@@ -1,11 +1,18 @@
 // Supabase Auth supplies the account UID or a verified link to a legacy student ID.
 // Only the fields used by the advisor are read from the matching profile.
+// The study year goes up when a new academic year starts, not on 1 January. SUT term 3
+// ends in mid-May and term 1 starts in late June, so June is the first month.
+// Keep in step with ACADEMIC_YEAR_FIRST_MONTH in Frontend/js/initialization.js.
+const ACADEMIC_YEAR_FIRST_MONTH = 6;
 function studyYear(studentId, now) {
     if (typeof studentId !== 'string') return null;
     const admitted = /^[A-Z](\d{2})\d{5}$/.exec(studentId)?.[1];
     if (!admitted) return null;
-    const year = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Bangkok' }).format(now));
-    const level = year + 543 - (2500 + Number(admitted)) + 1;
+    const today = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'numeric', timeZone: 'Asia/Bangkok' }).formatToParts(now);
+    const part = type => Number(today.find(item => item.type === type).value);
+    const academicYear = part('year') + 543 - (part('month') < ACADEMIC_YEAR_FIRST_MONTH ? 1 : 0);
+    const level = academicYear - (2500 + Number(admitted)) + 1;
+    if (level === 0) return 1; // Admitted for the academic year that is about to start.
     return level >= 1 && level <= 20 ? level : null;
 }
 
@@ -120,11 +127,11 @@ function profileWelcome(profile, english = false) {
 
 function profileAccessMessage(status, english = false) {
     const messages = {
-        configuration_error: ['AI Advisor ยังตั้งค่าการเชื่อมต่อ Supabase ไม่สมบูรณ์ครับ', 'The advisor’s Supabase configuration is incomplete or invalid.'],
-        profile_not_found: ['AI Advisor ยังไม่พบโปรไฟล์ของบัญชีนี้ใน Supabase ครับ', 'No profile was found for this account in Supabase.'],
-        database_unavailable: ['ตอนนี้ AI Advisor อ่านโปรไฟล์จาก Supabase ไม่สำเร็จ กรุณาลองอีกครั้งครับ', 'The advisor could not read your profile from Supabase. Please try again.']
+        configuration_error: ['ตอนนี้ AI Advisor ยังอ่านโปรไฟล์ไม่ได้ กรุณาลองใหม่ภายหลังครับ', 'The advisor cannot read profiles right now. Please try again later.'],
+        profile_not_found: ['AI Advisor ยังไม่พบโปรไฟล์ของบัญชีนี้ครับ', 'No profile was found for this account.'],
+        database_unavailable: ['ตอนนี้ AI Advisor อ่านโปรไฟล์ไม่สำเร็จ กรุณาลองอีกครั้งครับ', 'The advisor could not read your profile. Please try again.']
     };
-    return (messages[status] || ['เข้าสู่ระบบเพื่อให้แชตใช้ข้อมูลโปรไฟล์และค้นแผนการเรียนของคุณจาก Oracle ครับ', 'Sign in to use your profile and find your study plan in Oracle.'])[english ? 1 : 0];
+    return (messages[status] || ['เข้าสู่ระบบเพื่อให้แชตใช้ข้อมูลโปรไฟล์และค้นแผนการเรียนของคุณครับ', 'Sign in to use your profile and find your study plan.'])[english ? 1 : 0];
 }
 
 module.exports = { createAdvisorProfileReader, profileWelcome, profileAccessMessage, validateSupabaseConfig };

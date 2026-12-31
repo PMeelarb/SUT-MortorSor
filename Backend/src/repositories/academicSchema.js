@@ -184,9 +184,9 @@ async function inspectAcademicSchema(connection, outFormat, { plan = true, offer
     return {
         tableName, timetable, slotTable, timeExpression,
         resolveDay: value => days.get(String(value)) || dayName(value),
-        warnings: !timetable ? ['ยังยืนยันความสัมพันธ์ของข้อมูลตารางเรียนไม่ได้ จึงแสดงได้เฉพาะกลุ่มที่เปิดสอน'] : [
-            ...(!slotTable ? ['ยังยืนยันตารางอ้างอิงเวลาเรียนไม่ได้ จึงไม่แปลงรหัส timeslot เป็นเวลา'] : []),
-            ...(!days.size ? ['ยังยืนยันตารางอ้างอิงรหัสวันไม่ได้ จึงใช้ได้เฉพาะชื่อวันที่อ่านได้โดยตรง'] : [])
+        warnings: !timetable ? ['ยังยืนยันเวลาเรียนไม่ได้ จึงแสดงได้เฉพาะกลุ่มที่เปิดสอน'] : [
+            ...(!slotTable ? ['ยังยืนยันเวลาเริ่มและเลิกเรียนไม่ได้'] : []),
+            ...(!days.size ? ['ยังยืนยันวันเรียนได้ไม่ครบ'] : [])
         ]
     };
 }

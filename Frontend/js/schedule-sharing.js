@@ -6,6 +6,15 @@
 // 🔗 ระบบแชร์ตารางเรียนลงแชท (UI Pop-up ให้เลือก ปี/เทอม)
 // ==========================================
 
+// ให้ตัวเลือกชั้นปีครบตามแท็บที่มี (ปี 5 ขึ้นไปเพิ่มเองได้)
+function selectScheduleYear(selectId, year) {
+    const select = document.getElementById(selectId);
+    const wanted = Number.isInteger(Number(year)) && Number(year) >= 1 && Number(year) <= 8 ? Number(year) : 1;
+    const last = Math.max(4, wanted, document.querySelectorAll('.year-tab').length);
+    select.innerHTML = Array.from({ length: last }, (_, index) => `<option value="${index + 1}">ปี ${index + 1}</option>`).join('');
+    select.value = String(wanted);
+}
+
 // 1. ฟังก์ชันเปิดหน้าต่าง Pop-up เลือกปีและเทอมที่จะแชร์
 window.shareMyScheduleToChat = function() {
     if (!currentChatRoomId) return window.showAppNotice("⚠️ กรุณาเลือกห้องแชทเพื่อนก่อนครับ");
@@ -14,7 +23,7 @@ window.shareMyScheduleToChat = function() {
     createShareModalIfNotExist();
     
     // ตั้งค่าตัวเลือกเริ่มต้นให้ตรงกับหน้าตารางที่เปิดอยู่ปัจจุบัน
-    document.getElementById('share-target-year').value = currentYearLevel;
+    selectScheduleYear('share-target-year', currentYearLevel);
     document.getElementById('share-target-sem').value = currentSemester;
     
     // เปิดหน้าต่าง Pop-up
@@ -38,6 +47,8 @@ window.executeShareSchedule = async function() {
     try {
         // เช็คว่าผู้ใช้เลือกแชร์เทอมที่เปิดอยู่บนหน้าจอตอนนี้หรือไม่
         if (targetYear === currentYearLevel && targetSem === currentSemester) {
+            const loadProblem = window.scheduleLoadProblem?.();
+            if (loadProblem) throw new Error(loadProblem);
             dataToShare = JSON.parse(JSON.stringify(selectedCoursesData));
         } 
         // ถ้าแชร์เทอมอื่น ให้ลองหาข้อมูลจากความจำ (Cache) ของเว็บก่อน
@@ -179,7 +190,7 @@ window.importSharedSchedule = function(jsonStr, year, sem) {
         });
 
         // ตั้งค่าตัวเลือก ปี/เทอม ให้ตรงกับที่เพื่อนส่งมาเป็นค่าเริ่มต้น
-        document.getElementById('import-target-year').value = year || 1;
+        selectScheduleYear('import-target-year', year);
         document.getElementById('import-target-sem').value = sem || 1;
 
         // แสดงหน้าต่าง Pop-up
@@ -192,70 +203,72 @@ window.importSharedSchedule = function(jsonStr, year, sem) {
 };
 
 // 2. ฟังก์ชันยืนยันบันทึกวิชาลงตาราง (ทำงานเมื่อกดปุ่มเขียวใน Pop-up)
-window.executeImportSharedSchedule = function() {
+window.executeImportSharedSchedule = async function() {
+    const button = document.getElementById('btn-confirm-import');
+    if (button?.disabled) return;
     const targetYear = parseInt(document.getElementById('import-target-year').value);
     const targetSem = parseInt(document.getElementById('import-target-sem').value);
     const targetKey = `${targetYear}_${targetSem}`;
+    const studentId = localStorage.getItem('sut_student_id');
+    const sharedCourses = pendingImportCourses;
+    const isActiveTerm = () => targetYear === currentYearLevel && targetSem === currentSemester;
+    if (!studentId) return window.showAppNotice('กรุณาเข้าสู่ระบบก่อนครับ');
 
-    let targetIds = [];
-    let targetData = [];
-    let isActiveTerm = (targetYear === currentYearLevel && targetSem === currentSemester);
-
-    // ตรวจสอบว่าผู้ใช้เลือกลงเทอมปัจจุบัน หรือเลือกลงเทอมอื่น (เซฟลง Cache)
-    if (isActiveTerm) {
-        targetIds = selectedCourseIds;
-        targetData = selectedCoursesData;
-    } else {
-        if (!scheduleCache[targetKey]) scheduleCache[targetKey] = { ids: [], data: [] };
-        targetIds = scheduleCache[targetKey].ids;
-        targetData = scheduleCache[targetKey].data;
-    }
-
-    let added = 0;
-    let skipped = 0;
-
-    // ระบบช่วยกรองวิชาซ้ำและเวลาชน
-    pendingImportCourses.forEach(sharedCourse => {
-        const baseCode = sharedCourse.code.split(' (')[0];
-        const isExist = targetData.some(c => c.code.split(' (')[0] === baseCode);
-        
-        if (!isExist) {
-            let isOverlap = false;
-            if (!sharedCourse.no_time && sharedCourse.day !== '-' && sharedCourse.start > 0) {
-                for (let existingCourse of targetData) {
-                    if (existingCourse.day === sharedCourse.day && !existingCourse.no_time) {
-                        if (sharedCourse.start < existingCourse.end && sharedCourse.end > existingCourse.start) {
-                            isOverlap = true; break;
-                        }
-                    }
-                }
-            }
-
-            if (!isOverlap) {
-                const newId = `FRIEND_${Date.now()}_${Math.floor(Math.random()*1000)}_${added}`;
-                targetData.push({ ...sharedCourse, id: newId });
-                targetIds.push(newId);
-                added++;
-            } else {
-                skipped++;
-            }
+    if (button) button.disabled = true;
+    try {
+        // เริ่มจากวิชาที่มีอยู่จริงในเทอมปลายทาง ถ้าอ่านไม่ได้ให้หยุด ไม่ถือว่าเป็นตารางว่าง
+        let existing;
+        if (isActiveTerm()) {
+            const loadProblem = window.scheduleLoadProblem();
+            if (loadProblem) return window.showAppNotice(loadProblem);
+            existing = selectedCoursesData;
+        } else if (scheduleCache[targetKey]) {
+            existing = scheduleCache[targetKey].data;
         } else {
-            skipped++;
+            existing = await window.readSavedSchedule(studentId, targetYear, targetSem);
         }
-    });
+        const targetData = JSON.parse(JSON.stringify(existing));
 
-    // อัปเดตตารางหน้าจอทันที หากนำเข้าใส่เทอมปัจจุบัน
-    if (isActiveTerm && added > 0) {
-        updateDatabaseTimetableAndCredits();
-    }
+        // วิชาที่เรียนหลายวันมีหลายแถว ต้องเข้าหรือถูกกรองออกพร้อมกันทั้งวิชา
+        const courseKey = row => normalizeCourseCodeKey(row.code.split(' (')[0]);
+        const groups = new Map();
+        sharedCourses.forEach(row => groups.set(courseKey(row), [...(groups.get(courseKey(row)) || []), row]));
+        const isOverlap = row => !row.no_time && targetData.some(item => !item.no_time && item.day === row.day
+            && row.start < item.end && row.end > item.start);
 
-    closeModal('modal-preview-schedule');
+        let added = 0;
+        let skipped = 0;
+        for (const [key, rows] of groups) {
+            if (targetData.some(item => courseKey(item) === key) || rows.some(isOverlap)) {
+                skipped++;
+                continue;
+            }
+            rows.forEach((row, index) => targetData.push({ ...row, id: `FRIEND_${Date.now()}_${Math.floor(Math.random() * 1000)}_${added}_${index}` }));
+            added++;
+        }
 
-    // แจ้งเตือนผลลัพธ์การดึงข้อมูล
-    if (added > 0) {
-        showSuccessModal('นำเข้าตารางสำเร็จ!', `ดึง ${added} รายวิชาลงตาราง ปี ${targetYear} เทอม ${targetSem} เรียบร้อยแล้ว\n(ระบบช่วยกรองออก ${skipped} วิชาเนื่องจากซ้ำหรือเวลาชน)`);
-    } else {
-        window.showAppNotice(`❌ ไม่มีวิชาถูกนำเข้า\n(วิชาทั้งหมดในตารางนี้ คุณมีอยู่แล้วหรือเวลาเรียนชนกันครับ)`);
+        if (added === 0) {
+            closeModal('modal-preview-schedule');
+            return window.showAppNotice('❌ ไม่มีวิชาถูกนำเข้า\n(วิชาทั้งหมดในตารางนี้ คุณมีอยู่แล้วหรือเวลาเรียนชนกันครับ)');
+        }
+
+        await window.writeSavedSchedule(studentId, targetYear, targetSem, targetData);
+
+        const ids = targetData.map(row => row.id);
+        scheduleCache[targetKey] = { ids: [...ids], data: JSON.parse(JSON.stringify(targetData)) };
+        if (isActiveTerm()) {
+            selectedCourseIds = ids;
+            selectedCoursesData = targetData;
+            updateDatabaseTimetableAndCredits();
+        }
+        closeModal('modal-preview-schedule');
+        showSuccessModal('นำเข้าและบันทึกตารางสำเร็จ!', `ดึง ${added} รายวิชาลงตาราง ปี ${targetYear} เทอม ${targetSem} และบันทึกเรียบร้อยแล้ว`
+            + (skipped ? `\n(ระบบช่วยกรองออก ${skipped} วิชาเนื่องจากซ้ำหรือเวลาชน)` : ''));
+    } catch (error) {
+        console.error('Import error:', error);
+        window.showAppNotice('นำเข้าตารางไม่สำเร็จ ตารางเดิมยังไม่เปลี่ยน กรุณาลองใหม่ครับ: ' + error.message);
+    } finally {
+        if (button) button.disabled = false;
     }
 };
 
@@ -297,7 +310,7 @@ function createPreviewModalIfNotExist() {
 
                     <div style="display: flex; gap: 12px; justify-content: flex-end;">
                         <button onclick="closeModal('modal-preview-schedule')" style="padding: 12px 20px; border-radius: 10px; border: 1px solid #d1d5db; background: white; color: #4b5563; cursor: pointer; font-family: 'Prompt'; font-weight: 500; font-size: 15px; transition: 0.2s;" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='white'">ยกเลิก</button>
-                        <button onclick="executeImportSharedSchedule()" style="padding: 12px 24px; border-radius: 10px; border: none; background: #10b981; color: white; cursor: pointer; font-family: 'Prompt'; font-weight: 600; font-size: 15px; transition: 0.2s; box-shadow: 0 4px 6px rgba(16, 185, 129, 0.2);" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 12px rgba(16, 185, 129, 0.3)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 6px rgba(16, 185, 129, 0.2)';"><i class="fa-solid fa-download"></i> บันทึกลงตารางนี้</button>
+                        <button id="btn-confirm-import" onclick="executeImportSharedSchedule()" style="padding: 12px 24px; border-radius: 10px; border: none; background: #10b981; color: white; cursor: pointer; font-family: 'Prompt'; font-weight: 600; font-size: 15px; transition: 0.2s; box-shadow: 0 4px 6px rgba(16, 185, 129, 0.2);" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 12px rgba(16, 185, 129, 0.3)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 6px rgba(16, 185, 129, 0.2)';"><i class="fa-solid fa-download"></i> บันทึกลงตารางนี้</button>
                     </div>
                 </div>
             </div>

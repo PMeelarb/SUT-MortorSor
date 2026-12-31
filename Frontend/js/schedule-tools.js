@@ -101,11 +101,7 @@ window.addNewYearTab = function() {
     
     // ผูกระบบสลับหน้าตาราง
     newTab.addEventListener('click', function() {
-        const oldKey = `${currentYearLevel}_${currentSemester}`;
-        scheduleCache[oldKey] = { 
-            ids: JSON.parse(JSON.stringify(selectedCourseIds)), 
-            data: JSON.parse(JSON.stringify(selectedCoursesData)) 
-        };
+        window.cacheVisibleSchedule(currentYearLevel, currentSemester);
 
         document.querySelectorAll('.year-tab').forEach(t => t.classList.remove('active'));
         this.classList.add('active');

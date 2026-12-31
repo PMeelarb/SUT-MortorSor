@@ -80,8 +80,10 @@ window.viewFriendProfile = async function(friendId) {
                     <i class="fa-solid fa-arrow-left"></i> กลับไปหน้าแชท
                 </button>
                 <span>ข้อมูลของเพื่อน</span>
+                <button type="button" id="btn-unfriend-profile" onclick="unfriendUser()" style="margin-left: 15px; background: white; color: #ef4444; border: 1px solid #fecaca; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-family: 'Prompt'; font-size: 14px;">
+                    <i class="fa-solid fa-user-xmark" aria-hidden="true"></i> ลบเพื่อน
+                </button>
             `;
-            el.querySelector('span').textContent = 'ข้อมูลของเพื่อน';
         }
     });
 
@@ -158,7 +160,7 @@ window.backToChatFromProfile = function() {
     restoreMyProfile();
 
     // 2. หันเหทิศทางกลับไปที่หน้า Community Chat
-    const chatMenuBtn = document.querySelectorAll('.menu-item')[2]; // สมมติว่าเมนูแชทอยู่ลำดับ 3
+    const chatMenuBtn = document.querySelector('.menu-item[onclick*="community-chat"]');
     if(chatMenuBtn) {
         switchPage('community-chat', chatMenuBtn);
     } else {
@@ -227,13 +229,17 @@ window.unfriendUser = async function() {
     if (!await window.confirmAppAction('ต้องการลบเพื่อนคนนี้ใช่ไหมครับ', { title: 'ลบเพื่อน', confirmText: 'ลบเพื่อน', tone: 'danger' })) return;
     if (myId !== localStorage.getItem('sut_student_id') || friendId !== currentFriendIdInDM || roomId !== currentChatRoomId) return;
     try {
-        await supabaseClient.from('friendships').delete().or(`and(requester_id.eq.${myId},receiver_id.eq.${friendId}),and(requester_id.eq.${friendId},receiver_id.eq.${myId})`);
-        await supabaseClient.from('chat_room_members').delete().eq('room_id', roomId).eq('student_id', myId);
-        closeModal('modal-group-info');
-        document.querySelector('.chat-history').innerHTML = `<div style="text-align:center; color:#999; margin-top:50px;">เลือกแชทด้านซ้ายเพื่อเริ่มพูดคุย</div>`;
-        document.getElementById('current-room-title').innerText = "ยังไม่ได้เลือกกลุ่ม";
-        document.getElementById('btn-group-info').style.display = 'none';
-        await loadChatRooms(); 
+        const pair = `and(requester_id.eq.${myId},receiver_id.eq.${friendId}),and(requester_id.eq.${friendId},receiver_id.eq.${myId})`;
+        const { error: friendError } = await supabaseClient.from('friendships').delete().or(pair);
+        if (friendError) throw friendError;
+        // การลบที่ไม่มีสิทธิ์จะไม่แจ้ง error จึงอ่านซ้ำก่อนบอกว่าสำเร็จ
+        const { data: remaining, error: checkError } = await supabaseClient.from('friendships').select('requester_id').or(pair);
+        if (checkError) throw checkError;
+        if (remaining?.length) throw new Error('ระบบยังไม่ได้ลบเพื่อนคนนี้ กรุณาลองใหม่');
+        const { error: memberError } = await supabaseClient.from('chat_room_members').delete().eq('room_id', roomId).eq('student_id', myId);
+        clearCurrentRoomView();
+        backToChatFromProfile();
+        if (memberError) return window.showAppNotice('ลบเพื่อนแล้ว แต่นำห้องแชทออกจากรายการไม่สำเร็จ: ' + memberError.message);
         showSuccessModal('สำเร็จ', "ลบเพื่อนเรียบร้อยแล้ว");
     } catch (err) { window.showAppNotice("เกิดข้อผิดพลาด: " + err.message); }
 };
@@ -374,6 +380,7 @@ window.changeGroupAvatar = async function(event) {
 };
 
 function clearCurrentRoomView() {
+    currentChatRoomId = null; // ไม่ให้ข้อความถัดไปถูกส่งเข้าห้องที่ออกหรือลบไปแล้ว
     closeModal('modal-group-info');
     document.querySelector('.chat-history').innerHTML = `<div class="community-empty community-empty--chat"><i class="fa-solid fa-comments" aria-hidden="true"></i>เลือกกลุ่มแชทด้านซ้ายเพื่อเริ่มพูดคุย</div>`;
     document.getElementById('current-room-title').innerText = "ยังไม่ได้เลือกกลุ่ม";

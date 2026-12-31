@@ -53,7 +53,7 @@ async function saveProgramChoice(name, context) {
         const { data, error } = await supabaseClient.from('profiles').update({ major: name })
             .eq('student_id', session.studentId).select('student_id').maybeSingle();
         if (error) throw new Error('บันทึกหลักสูตรลงโปรไฟล์ไม่สำเร็จ กรุณาลองใหม่ครับ');
-        if (data?.student_id !== session.studentId) throw new Error('ฐานข้อมูลไม่ได้ยืนยันการบันทึกหลักสูตร');
+        if (data?.student_id !== session.studentId) throw new Error('ระบบยังไม่ยืนยันการบันทึกหลักสูตร กรุณาลองใหม่');
         await fetchStudentProfileOnLogin();
     } else {
         // Linked accounts cannot edit the registry major; use the choice for this visit only.
@@ -152,7 +152,6 @@ function renderCatalogCourse(course, context) {
     const badge = document.createElement('span');
     badge.className = 'catalog-badge' + (CATALOG_BADGE_CLASSES[course.metadata?.dataStatus] || '');
     badge.textContent = AcademicStatus.label(course.metadata);
-    if (course.metadata) badge.title = AcademicStatus.details(course.metadata).join(' · ');
     head.append(code, name, credits, badge);
     item.append(head);
 
@@ -269,7 +268,7 @@ window.fetchAndSetupCourseCategories = async function() {
                 ? 'กรุณาเลือกหลักสูตรของคุณที่กล่อง "เลือกหลักสูตรของคุณ" ด้านบนก่อน'
                 : result.outcome === 'ambiguous_program'
                     ? 'สาขาในโปรไฟล์ตรงกับหลายหลักสูตร กรุณาแก้สาขาในโปรไฟล์ให้เป็นชื่อหลักสูตรเต็ม'
-                    : 'ไม่พบหลักสูตรของสาขาในโปรไฟล์จากฐานข้อมูลที่ระบบตรวจสอบ'));
+                    : 'ไม่พบหลักสูตรของสาขาในโปรไฟล์'));
             return;
         }
         if (result.term) window.setPlannerAcademicMetadata?.(result.metadata);
@@ -308,6 +307,8 @@ window.addCatalogSection = async function(course, group, chip) {
 
 // วิชาที่ยังไม่มีเวลาเรียนที่ตรวจสอบได้: เก็บไว้เป็นวิชาที่สนใจ ไม่วางคาบสมมติ
 window.addInterestedCourse = async function(course, context) {
+    const loadProblem = window.scheduleLoadProblem?.();
+    if (loadProblem) return window.showAppNotice(loadProblem);
     const snapshot = JSON.stringify(window.getAIChatContext({ forSchedule: true }));
     const owner = localStorage.getItem('sut_student_id');
     const code = window.normalizeCourseCodeKey ? window.normalizeCourseCodeKey(course.courseCode) : course.courseCode;

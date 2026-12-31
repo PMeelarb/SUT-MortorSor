@@ -15,7 +15,7 @@ window.handleFriendRequest = async function(requesterId, newStatus) {
                 .eq('receiver_id', myId);
             
             if (error) throw error;
-            showSuccessModal('สำเร็จ!', `คุณได้เป็นเพื่อนกับ ${requesterId} เรียบร้อยแล้ว`);
+            showSuccessModal('สำเร็จ!', `คุณได้เป็นเพื่อนกับ ${personLabel(requesterId)} เรียบร้อยแล้ว`);
             
         } else if (newStatus === 'rejected') {
             // ถ้ากดลบ ให้ลบคำขอนั้นออกจาก Database
@@ -127,7 +127,7 @@ window.inviteFriendToGroup = async function() {
         Swal.fire({
             icon: 'error',
             title: 'เกิดข้อผิดพลาด',
-            text: 'ดึงรายชื่อเพื่อนไม่สำเร็จ: ' + err.message,
+            text: window.plainErrorText('ดึงรายชื่อเพื่อนไม่สำเร็จ: ' + err.message),
             scrollbarPadding: false,
             heightAuto: false
         });
@@ -174,7 +174,7 @@ window.confirmInviteToGroup = async function(targetId) {
         Swal.fire({
             icon: 'error',
             title: 'เกิดข้อผิดพลาด',
-            text: 'ไม่สามารถเชิญเพื่อนได้: ' + err.message,
+            text: window.plainErrorText('ไม่สามารถเชิญเพื่อนได้: ' + err.message),
             scrollbarPadding: false,
             heightAuto: false
         });

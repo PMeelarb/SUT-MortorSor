@@ -37,11 +37,7 @@ window.changeSemester = async function(direction) {
         const match = semesterTextEl.innerText.match(/\d+/);
         if (match) oldSem = parseInt(match[0]);
     }
-    const oldKey = `${oldYear}_${oldSem}`;
-    scheduleCache[oldKey] = { 
-        ids: JSON.parse(JSON.stringify(selectedCourseIds)), 
-        data: JSON.parse(JSON.stringify(selectedCoursesData)) 
-    };
+    window.cacheVisibleSchedule(oldYear, oldSem);
 
     // 2. เปลี่ยนเทอมบนหน้าจอ
     let newSem = oldSem + direction;
@@ -65,11 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const targetYear = match ? parseInt(match[0]) : 1;
 
             // 1. เก็บของเก่าลง Cache
-            const oldKey = `${window.currentYearLevel}_${window.currentSemester}`;
-            scheduleCache[oldKey] = { 
-                ids: JSON.parse(JSON.stringify(selectedCourseIds)), 
-                data: JSON.parse(JSON.stringify(selectedCoursesData)) 
-            };
+            window.cacheVisibleSchedule(window.currentYearLevel, window.currentSemester);
 
             // 2. สลับปุ่ม Active
             document.querySelectorAll('.year-tab').forEach(t => t.classList.remove('active'));

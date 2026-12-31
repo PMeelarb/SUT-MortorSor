@@ -94,10 +94,10 @@ function updateDatabaseTimetableAndCredits() {
     let totalCredits = 0;
     const uniqueCourseCodes = new Set();
     selectedCoursesData.forEach(c => {
-        const baseCode = c.code.split(' ')[0];
+        const baseCode = c.code.split(' (G.')[0];
         if (!uniqueCourseCodes.has(baseCode)) {
             uniqueCourseCodes.add(baseCode);
-            totalCredits += c.credits;
+            totalCredits += Number(c.credits) || 0;
         }
     });
     

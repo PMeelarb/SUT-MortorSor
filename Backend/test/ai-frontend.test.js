@@ -211,7 +211,7 @@ test('the existing timetable context keeps the selected academic years', () => {
     assert.equal(sandbox.getAIChatContext().yearLevel, 3);
 });
 
-test('V6 keeps all groups and sources in collapsed disclosures by default', async () => {
+test('V6 keeps all groups collapsed by default and never shows where the data came from', async () => {
     const { sandbox, elements } = browser();
     const groups = Array.from({ length: 8 }, (_, index) => ({ section: `${index + 1}`, meetings: offering.meetings }));
     sandbox.requestAIChat = async payload => {
@@ -228,9 +228,8 @@ test('V6 keeps all groups and sources in collapsed disclosures by default', asyn
     assert.equal(sections.children[0].textContent, 'ดูทุกกลุ่มเรียน (8)');
     assert.ok(!sections.open);
     assert.equal(sections.children.slice(1).length, 8);
-    const sources = reply.children.find(node => node.className === 'advisor-sources');
-    assert.ok(!sources.open);
-    assert.equal(sources.children[0].textContent, 'แหล่งข้อมูล');
+    assert.equal(reply.children.find(node => node.className === 'advisor-sources'), undefined);
+    assert.doesNotMatch(allText(reply), /Oracle|EXP_|แหล่งข้อมูล/);
 });
 
 test('schedule actions target the active year tab', () => {
@@ -528,9 +527,9 @@ test('advisor renders the verified welcome as text and discards a stale welcome'
     resolve({ welcome: 'สวัสดีครับ คนเดิม' });
     await pending;
     assert.equal(welcome.textContent, 'สวัสดีครับ');
-    sandbox.requestAIProfile = async () => ({ profileStatus: 'configuration_error', profileMessage: 'ยังตั้งค่า Supabase ไม่สมบูรณ์' });
+    sandbox.requestAIProfile = async () => ({ profileStatus: 'configuration_error', profileMessage: 'ยังอ่านโปรไฟล์ไม่ได้' });
     await sandbox.refreshAIWelcome();
-    assert.match(welcome.textContent, /ยังตั้งค่า Supabase ไม่สมบูรณ์/);
+    assert.match(welcome.textContent, /ยังอ่านโปรไฟล์ไม่ได้/);
 });
 
 test('minute formatting and fractional timetable grid preserve actual times', () => {
@@ -629,6 +628,9 @@ function termTabs(sandbox, elements, yearTab) {
     sandbox.document.querySelector = selector => selector === '.year-tab.active'
         ? tabs.find(tab => tab.classList.items.has('active')) || null : null;
     let loads = 0;
+    sandbox.cacheVisibleSchedule = (year, semester) => {
+        sandbox.scheduleCache[`${year}_${semester}`] = { ids: [...sandbox.selectedCourseIds], data: [...sandbox.selectedCoursesData] };
+    };
     sandbox.loadSchedule = async () => { loads++; sandbox.selectedCoursesData = []; };
     sandbox.aiChatConfig = { apiBaseUrl: 'http://fixture.invalid' };
     sandbox.fetch = async url => {
@@ -701,7 +703,7 @@ test('reference sections are labelled in the confirmation and kept on the timeta
         courses: [{ ...structuredClone(offering), reference: true, sourceAcademicYear: 2568, sourceSemester: 2 }] });
     const added = await sandbox.applyAICoursesList([{ courseCode: 'TEST1001', classId: 'fixture-class-1', section: 'A' }], { ...context });
     assert.equal(added, true);
-    assert.match(confirmation, /ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลังจาก Oracle ปีการศึกษา 2568 ภาคเรียนที่ 2 เพื่อทดลองจัดตารางเท่านั้น/);
+    assert.match(confirmation, /ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลัง ปีการศึกษา 2568 ภาคเรียนที่ 2 เพื่อทดลองจัดตารางเท่านั้น/);
     assert.match(confirmation, /กลุ่ม A \(เวลาอ้างอิง ปี 2568 เทอม 2\)/);
     // Saved rows keep the data type, source term and verification state.
     assert.ok(sandbox.selectedCoursesData.every(row => row.reference === true && row.dataType === 'historical_simulation'
@@ -754,8 +756,8 @@ test('Planner and Advisor report the same checked target and actual historical s
         complete: () => assert.fail('Status reporting should not call the language model')
     });
     const response = await advisor.chat({ message: 'ปี 3 เทอม 2 มีกลุ่มเรียนอะไรเปิดบ้าง', context });
-    const missing = 'ยังไม่พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2 จากฐานข้อมูลที่ระบบตรวจสอบ';
-    const reference = 'ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลังจาก Oracle ปีการศึกษา 2568 ภาคเรียนที่ 1 เพื่อทดลองจัดตารางเท่านั้น ไม่ใช่ตารางเปิดสอนจริงของเทอมเป้าหมาย';
+    const missing = 'ยังไม่พบข้อมูลเปิดสอนที่ยืนยันแล้วสำหรับปีการศึกษา 2569 ภาคเรียนที่ 2';
+    const reference = 'ตารางที่แสดงใช้ข้อมูลเวลาเรียนย้อนหลัง ปีการศึกษา 2568 ภาคเรียนที่ 1 เพื่อทดลองจัดตารางเท่านั้น ไม่ใช่ตารางเปิดสอนจริงของเทอมเป้าหมาย';
     assert.ok(response.reply.includes(missing));
     assert.ok(response.reply.includes(reference));
     assert.deepEqual(response.metadata, metadata);
@@ -773,10 +775,10 @@ test('Planner and Advisor report the same checked target and actual historical s
     assert.doesNotMatch(summary.children[0].textContent, /2569/);
 
     sandbox.setPlannerAcademicMetadata({ sourceSystem: 'SUPABASE', dataStatus: 'NOT_SYNCED' });
-    assert.match(summary.children[0].textContent, /ยังไม่ได้ซิงก์เข้า Academic Mirror/);
-    assert.doesNotMatch(summary.children[1].children[1].textContent, /Oracle/);
+    assert.match(summary.children[0].textContent, /ระบบยังไม่มีข้อมูล/);
+    assert.equal(summary.children.length, 1);
     sandbox.setPlannerAcademicMetadata({ dataStatus: 'SOURCE_UNAVAILABLE' });
-    assert.match(summary.children[0].textContent, /เชื่อมต่อแหล่งข้อมูลการเรียนไม่ได้/);
+    assert.match(summary.children[0].textContent, /โหลดข้อมูลการเรียนไม่ได้/);
 });
 
 test('V5: one planner state drives the schedule context, the timetable source and change events', () => {
@@ -1006,7 +1008,7 @@ test('chat history: an opened topic shows text and cards read-only and continues
     const text = allText(elements.get('ai-chat-history'));
     assert.match(text, /<b>มีวิชาดังนี้<\/b>/, 'saved replies stay plain text');
     assert.match(text, /TEST1001 Fixture/);
-    assert.match(text, /แผนการเรียน/);
+    assert.doesNotMatch(text, /แผนการเรียน|แหล่งข้อมูล/, 'saved source labels are not shown');
     assert.match(text, /ยาวเกินกว่าจะเก็บไว้/);
     assert.doesNotMatch(text, /จัดลงตาราง|เพิ่มวิชาเหล่านี้/, 'no schedule buttons on old replies');
     assert.deepEqual(sandbox.chatHistoryContext.map(item => item.content), ['ปี 2 เทอม 2 เรียนอะไร', '<b>มีวิชาดังนี้</b>', 'ยาวเกิน']);

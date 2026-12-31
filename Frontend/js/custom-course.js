@@ -87,6 +87,7 @@ window.selectCustomCourse = function(courseCode, section) {
 
     document.getElementById('custom-code').value = course.COURSECODE || '';
     document.getElementById('custom-name').value = course.COURSENAME || '';
+    document.getElementById('custom-credits').value = catalogCredits(course) ?? '';
 
     const dayMapReverse = { 'จันทร์': 'MON', 'อังคาร': 'TUE', 'พุธ': 'WED', 'พฤหัสบดี': 'THU', 'ศุกร์': 'FRI', 'เสาร์': 'SAT', 'อาทิตย์': 'SUN' };
     if (course.DAY_NAME && dayMapReverse[course.DAY_NAME]) {
@@ -117,7 +118,7 @@ window.selectCustomCourse = function(courseCode, section) {
     document.getElementById('custom-course-search').value = '';
     document.getElementById('custom-course-dropdown').style.display = 'none';
 
-    const inputsToFlash = ['custom-code', 'custom-name', 'custom-day', 'custom-start', 'custom-end', 'custom-mid-date', 'custom-fin-date'];
+    const inputsToFlash = ['custom-code', 'custom-name', 'custom-credits', 'custom-day', 'custom-start', 'custom-end', 'custom-mid-date', 'custom-fin-date'];
     inputsToFlash.forEach(id => {
         const el = document.getElementById(id);
         if(el) {
@@ -128,104 +129,63 @@ window.selectCustomCourse = function(courseCode, section) {
     });
 };
 
+// หน่วยกิตในรายวิชาเป็นข้อความ เช่น "4 (3-2-7)" ใช้ตัวเลขหน้า คืน null ถ้าไม่มีข้อมูล
+function catalogCredits(course) {
+    const value = parseFloat(course?.CATALOG_CREDITS ?? course?.COURSEUNIT);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function formatCustomExam(date, start, end) {
+    const dateParts = String(date || '').split('-');
+    if (dateParts.length !== 3) return '-';
+    const timeText = (start && end) ? ` เวลา ${start}-${end} น.` : '';
+    return `${dateParts[2]}/${dateParts[1]}/${parseInt(dateParts[0]) + 543}${timeText}`;
+}
+
 window.addCustomCourseToTable = function() {
-    const code = document.getElementById('custom-code').value.trim();
-    const name = document.getElementById('custom-name').value.trim();
-    const dayVal = document.getElementById('custom-day').value;
-    const start = document.getElementById('custom-start').value;
-    const end = document.getElementById('custom-end').value;
+    const loadProblem = window.scheduleLoadProblem?.();
+    if (loadProblem) return window.showAppNotice(loadProblem);
+    const field = id => document.getElementById(id).value.trim();
+    const code = field('custom-code');
+    const name = field('custom-name');
+    const start = field('custom-start');
+    const end = field('custom-end');
 
-    const midDate = document.getElementById('custom-mid-date').value;
-    const midStart = document.getElementById('custom-mid-start').value;
-    const midEnd = document.getElementById('custom-mid-end').value;
-    
-    const finDate = document.getElementById('custom-fin-date').value;
-    const finStart = document.getElementById('custom-fin-start').value;
-    const finEnd = document.getElementById('custom-fin-end').value;
+    if (!code || !name) return window.showAppNotice('⚠️ กรุณากรอกรหัสวิชาและชื่อวิชาให้ครบถ้วน');
 
-    if(!code || !name) return window.showAppNotice('⚠️ กรุณากรอกรหัสวิชาและชื่อวิชาให้ครบถ้วน');
-
-    if(!start || !end || start.trim() === '' || end.trim() === '') {
-        const uniqueId = `CUSTOM_${Date.now()}`;
-        selectedCourseIds.push(uniqueId);
-        
-        const formatCustomExam = (d, s, e) => {
-            if (!d) return "-";
-            const dateParts = d.split('-'); 
-            if(dateParts.length !== 3) return "-";
-            const yearTH = parseInt(dateParts[0]) + 543;
-            let formattedDate = `${dateParts[2]}/${dateParts[1]}/${yearTH}`;
-            let timeText = (s && e) ? ` เวลา ${s}-${e} น.` : "";
-            return formattedDate + timeText;
-        };
-
-        selectedCoursesData.push({
-            id: uniqueId, code: code, name: name, credits: 0, day: '-', start: 0, end: 0,
-            custom_mid_text: formatCustomExam(midDate, midStart, midEnd),
-            custom_fin_text: formatCustomExam(finDate, finStart, finEnd),
-            no_time: true
-        });
-
-        updateDatabaseTimetableAndCredits();
-        document.getElementById('modal-custom-course').style.display = 'none';
-        
-        document.getElementById('custom-code').value = ''; document.getElementById('custom-name').value = '';
-        document.getElementById('custom-course-search').value = ''; document.getElementById('custom-mid-date').value = ''; 
-        document.getElementById('custom-mid-start').value = ''; document.getElementById('custom-mid-end').value = '';
-        document.getElementById('custom-fin-date').value = ''; document.getElementById('custom-fin-start').value = ''; 
-        document.getElementById('custom-fin-end').value = '';
-
-        return showSuccessModal('เพิ่มลงตะกร้าแล้ว!', `เพิ่มวิชา ${code} สำเร็จ\n(จัดเก็บลงตะกร้าเพราะไม่ได้ระบุเวลาเรียน)`);
+    // ไม่กรอกหน่วยกิต: ใช้ค่าจากรายวิชาที่รหัสตรงกัน ถ้าไม่พบจึงเป็น 0
+    const typedCredits = field('custom-credits');
+    const known = [...allCourses, ...masterCourses].find(c => normalizeCourseCodeKey(c.COURSECODE) === normalizeCourseCodeKey(code));
+    const credits = typedCredits === '' ? catalogCredits(known) ?? 0 : Number(typedCredits);
+    if (!Number.isFinite(credits) || credits < 0 || credits > 30) {
+        return window.showAppNotice('⚠️ หน่วยกิตต้องเป็นตัวเลขตั้งแต่ 0 ถึง 30');
     }
 
-    const dayMap = { 'MON': 'จันทร์', 'TUE': 'อังคาร', 'WED': 'พุธ', 'THU': 'พฤหัสบดี', 'FRI': 'ศุกร์', 'SAT': 'เสาร์', 'SUN': 'อาทิตย์' };
-    const thaiDay = dayMap[dayVal];
-
-    let startHour = parseInt(start.split(':')[0]);
-    let endHour = parseInt(end.split(':')[0]);
-    let endMin = parseInt(end.split(':')[1]);
-    if (endMin > 0) endHour += 1; 
-
-    let isOverlap = false;
-    let overlapCourseName = "";
-    for (let existingCourse of selectedCoursesData) {
-        if (existingCourse.day === thaiDay && !existingCourse.no_time) {
-            if (startHour < existingCourse.end && endHour > existingCourse.start) {
-                isOverlap = true; overlapCourseName = existingCourse.code; break; 
-            }
-        }
-    }
-
-    if (isOverlap) return window.showAppNotice(`⚠️ ไม่สามารถเพิ่มวิชานี้ได้!\nเวลาเรียนทับซ้อนกับวิชา ${overlapCourseName}`);
-
-    const formatCustomExam = (d, s, e) => {
-        if (!d) return "-";
-        const dateParts = d.split('-'); 
-        if(dateParts.length !== 3) return "-";
-        const yearTH = parseInt(dateParts[0]) + 543;
-        let formattedDate = `${dateParts[2]}/${dateParts[1]}/${yearTH}`;
-        let timeText = (s && e) ? ` เวลา ${s}-${e} น.` : "";
-        return formattedDate + timeText;
+    const row = {
+        id: `CUSTOM_${Date.now()}`, code, name, credits, day: '-', start: 0, end: 0,
+        custom_mid_text: formatCustomExam(field('custom-mid-date'), field('custom-mid-start'), field('custom-mid-end')),
+        custom_fin_text: formatCustomExam(field('custom-fin-date'), field('custom-fin-start'), field('custom-fin-end')),
+        no_time: true
     };
 
-    const uniqueId = `CUSTOM_${Date.now()}`;
-    selectedCourseIds.push(uniqueId);
-    selectedCoursesData.push({
-        id: uniqueId, code: code, name: name, credits: 0, day: thaiDay, start: startHour, end: endHour,
-        custom_mid_text: formatCustomExam(midDate, midStart, midEnd),
-        custom_fin_text: formatCustomExam(finDate, finStart, finEnd),
-        no_time: false
-    });
+    if (start && end) {
+        const minutes = time => Number(time.split(':')[0]) * 60 + Number(time.split(':')[1]);
+        const startMinutes = minutes(start);
+        const endMinutes = minutes(end);
+        if (!(startMinutes < endMinutes)) return window.showAppNotice('⚠️ เวลาสิ้นสุดต้องอยู่หลังเวลาเริ่มเรียนครับ');
+        const dayMap = { 'MON': 'จันทร์', 'TUE': 'อังคาร', 'WED': 'พุธ', 'THU': 'พฤหัสบดี', 'FRI': 'ศุกร์', 'SAT': 'เสาร์', 'SUN': 'อาทิตย์' };
+        Object.assign(row, { day: dayMap[field('custom-day')], start: startMinutes / 60, end: endMinutes / 60, startMinutes, endMinutes, no_time: false });
+        const overlap = selectedCoursesData.find(c => !c.no_time && c.day === row.day && row.start < c.end && row.end > c.start);
+        if (overlap) return window.showAppNotice(`⚠️ ไม่สามารถเพิ่มวิชานี้ได้!\nเวลาเรียนทับซ้อนกับวิชา ${overlap.code}`);
+    }
 
+    selectedCourseIds.push(row.id);
+    selectedCoursesData.push(row);
     updateDatabaseTimetableAndCredits();
     document.getElementById('modal-custom-course').style.display = 'none';
-    
-    document.getElementById('custom-code').value = ''; document.getElementById('custom-name').value = '';
-    document.getElementById('custom-course-search').value = ''; document.getElementById('custom-mid-date').value = ''; 
-    document.getElementById('custom-mid-start').value = ''; document.getElementById('custom-mid-end').value = '';
-    document.getElementById('custom-fin-date').value = ''; document.getElementById('custom-fin-start').value = ''; 
-    document.getElementById('custom-fin-end').value = '';
+    ['custom-code', 'custom-name', 'custom-credits', 'custom-course-search', 'custom-mid-date', 'custom-mid-start', 'custom-mid-end',
+        'custom-fin-date', 'custom-fin-start', 'custom-fin-end'].forEach(id => { document.getElementById(id).value = ''; });
 
+    if (row.no_time) return showSuccessModal('เพิ่มลงตะกร้าแล้ว!', `เพิ่มวิชา ${code} สำเร็จ\n(จัดเก็บลงตะกร้าเพราะไม่ได้ระบุเวลาเรียน)`);
     showSuccessModal('เพิ่มรายวิชาสำเร็จ!', `เพิ่มวิชา ${code} ลงตารางเรียบร้อยแล้วครับ`);
 };
-

@@ -89,7 +89,6 @@
             line.textContent = 'พบกลุ่มเรียนในภาคเรียนเป้าหมาย กำลังตรวจสอบเวลาเรียนตามรายวิชา…';
         }
         summary.replaceChildren(line);
-        if (metadata) summary.append(AcademicStatus.disclosure(metadata));
     }
 
     function renderControls() {
@@ -160,7 +159,7 @@
         const sources = document.createElement('div');
         sources.className = 'plan-term-row';
         sources.id = 'plan-source-fields';
-        sources.append(field('ปีการศึกษาต้นทางของเวลาเรียน', sourceYear), field('ภาคเรียนต้นทาง', sourceSemester));
+        sources.append(field('ใช้เวลาเรียนจากปีการศึกษา', sourceYear), field('ภาคเรียนที่ใช้อ้างอิง', sourceSemester));
         const summary = document.createElement('div');
         summary.id = 'plan-term-summary';
         summary.className = 'plan-term-summary';

@@ -81,6 +81,8 @@ window.applyAICoursesList = async function(requested, replyContext, timetableSou
         && JSON.stringify(context) === JSON.stringify(window.getAIChatContext({ forSchedule: true }));
     aiSchedulePending = true;
     try {
+        const loadProblem = window.scheduleLoadProblem?.();
+        if (loadProblem) throw new Error(loadProblem);
         if (!userId || !unchanged()) throw new Error('บริบทเปลี่ยนไปแล้ว กรุณาขอคำแนะนำใหม่ในชั้นปีและเทอมที่เปิดอยู่');
         const source = timetableSource || window.getPlanSource?.();
         const result = await window.validateAICourses({ context, courses, ...(source ? { source } : {}) });
@@ -122,9 +124,7 @@ async function showAIScheduleTerm(yearLevel, semester) {
     if (!tab || !semesterText) throw new Error(`ไม่พบตารางชั้นปี ${yearLevel} กรุณาเพิ่มชั้นปีในหน้าวางแผนการเรียนก่อน`);
     const current = window.getAIChatContext({ forSchedule: true });
     if (current.yearLevel === yearLevel && current.semester === semester) return;
-    scheduleCache[`${current.yearLevel}_${current.semester}`] = {
-        ids: JSON.parse(JSON.stringify(selectedCourseIds)), data: JSON.parse(JSON.stringify(selectedCoursesData))
-    };
+    window.cacheVisibleSchedule(current.yearLevel, current.semester);
     document.querySelectorAll('.year-tab').forEach(item => item.classList.remove('active'));
     tab.classList.add('active');
     semesterText.textContent = `เทอมที่ ${semester}`;

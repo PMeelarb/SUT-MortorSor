@@ -129,7 +129,7 @@ function appendAIChatMessage(text, isUser = false) {
     }
     const content = document.createElement('div');
     content.className = 'advisor-message-text';
-    content.textContent = text;
+    content.textContent = isUser ? text : AcademicStatus.withoutSourceNames(text);
     bubble.appendChild(content);
     history.appendChild(bubble);
     history.scrollTop = history.scrollHeight;
@@ -199,14 +199,6 @@ function renderAdvisorCourses(bubble, details) {
 function renderAIReplyDetails(bubble, result) {
     if (!result) return;
     renderAdvisorCourses(bubble, result.academicDetails);
-    if (result.metadata || result.sources?.length) {
-        const sources = advisorDisclosure(result.academicDetails?.english ? 'Sources' : 'แหล่งข้อมูล', 'advisor-sources');
-        const labels = document.createElement('p');
-        labels.textContent = [...AcademicStatus.details(result.metadata, result.language === 'en'),
-            ...(result.sources || []).map(source => source.label)].join(' · ');
-        sources.appendChild(labels);
-        bubble.appendChild(sources);
-    }
 }
 
 function addAIHistoryNote(bubble, text) {
